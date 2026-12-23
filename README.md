@@ -1,5 +1,7 @@
 # Cricket Scorer
 
+Download page: https://cricket-scorer-live-one.vercel.app
+
 **Download for Windows and Linux:** https://github.com/Ajay200026/cricket-scorer-/releases/latest
 
 The admin scores the match on a Windows or Linux computer. The WhatsApp group gets a link to a scoreboard that updates by itself after every ball.
