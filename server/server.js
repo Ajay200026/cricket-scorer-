@@ -3,7 +3,8 @@
  *   GET  /m/:id         public scoreboard, the link shared on WhatsApp
  *   GET  /api/matches/:id        match as JSON
  *   GET  /api/matches/:id/live   live updates (Server-Sent Events)
- *   PUT  /api/matches/:id        save the match (scorer only) */
+ *   PUT  /api/matches/:id        save the match (scorer only)
+ *   GET  /t/:id         public tournament page; /api/cups/:id works like /api/matches/:id */
 'use strict';
 const http = require('node:http');
 const zlib = require('node:zlib');
@@ -11,10 +12,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const engine = require('../public/engine.js');
+const Cup = require('../public/cup.js');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
-const FILES = new Set(['admin.html', 'admin.js', 'engine.js', 'viewer.js', 'style.css', 'preview.png', 'logo.png', 'stage.js', 'stage3d.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']);
+const FILES = new Set(['admin.html', 'admin.js', 'engine.js', 'viewer.js', 'cup.js', 'cup-view.js', 'admin-cup.js', 'style.css', 'preview.png', 'logo.png', 'stage.js', 'stage3d.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']);
 for (const f of fs.readdirSync(path.join(PUBLIC, 'models'))) if (f.endsWith('.glb')) FILES.add(`models/${f}`);
 const packed = new Map(); // big files, compressed once
 const ID = /^[a-z0-9]{10}$/;
@@ -49,7 +51,32 @@ function createServer({ dataDir, password, publicUrl = '' }) {
     fs.renameSync(tmp, file(id));
     cache.set(id, rec);
   }
-  const publicView = (rec) => ({ rev: rec.rev, updated: rec.updated, match: rec.match });
+  /* A tournament is stored as cup-<id>.json. Its page is filled in from the saved matches, so a ball scored in one
+   * of them is also sent to everyone watching the tournament. */
+  const cupsOf = new Map(); // match id -> id of the tournament it belongs to
+  const link = (id, cup) => { for (const [m, c] of cupsOf) if (c === id) cupsOf.delete(m); for (const f of cup.fixtures) if (f.match && !cupsOf.has(f.match)) cupsOf.set(f.match, id); };
+  for (const f of fs.readdirSync(dataDir)) { const m = f.match(/^cup-([a-z0-9]{10})\.json$/); if (m) link(m[1], load(`cup-${m[1]}`).cup); }
+  const digests = new Map();
+  function digest(id) {
+    const rec = load(id);
+    if (!rec) return null;
+    let d = digests.get(id);
+    if (!d || d.rev !== rec.rev) digests.set(id, d = { rev: rec.rev, value: Cup.digest(rec.match) });
+    return d.value;
+  }
+  const played = (cup) => Object.fromEntries(cup.fixtures.filter((f) => f.match).map((f) => [f.match, digest(f.match)]).filter(([, d]) => d));
+  const publicView = (name) => {
+    const rec = load(name);
+    if (rec.cup) return { rev: rec.rev, updated: rec.updated, cup: rec.cup, digests: played(rec.cup) };
+    const cup = cupsOf.get(name);
+    return { rev: rec.rev, updated: rec.updated, match: rec.match, cup: cup ? { id: cup, name: load(`cup-${cup}`).cup.name } : null };
+  };
+  function tell(name) {
+    const set = watchers.get(name);
+    if (!set) return;
+    const data = `data: ${JSON.stringify(publicView(name))}\n\n`;
+    for (const r of set) r.write(data);
+  }
 
   function send(res, code, body, type = 'application/json; charset=utf-8', extra = {}) {
     res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...extra });
@@ -73,7 +100,14 @@ function createServer({ dataDir, password, publicUrl = '' }) {
       title = `${st.setup.teams[0].name} vs ${st.setup.teams[1].name}`;
       desc = `${inn ? `${engine.scoreLine(st, inn)}. ` : ''}${engine.statusLine(st)}. Tap for the live scoreboard.`;
     }
-    const url = `${base(req)}/m/${id}`;
+    page(req, res, 'viewer.html', `/m/${id}`, !!rec, title, desc);
+  }
+  function cupPage(req, res, id) {
+    const rec = load(`cup-${id}`);
+    page(req, res, 'cup.html', `/t/${id}`, !!rec, rec ? rec.cup.name : 'Tournament not found', rec ? `${Cup.headline(rec.cup, Cup.view(rec.cup, played(rec.cup)))}. Tap for the points table, fixtures and live scores.` : 'Check the link, or ask the scorer to send it again.');
+  }
+  function page(req, res, file, where, found, title, desc) {
+    const url = `${base(req)}${where}`;
     const tags = `<title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 <meta property="og:type" content="website">
@@ -82,15 +116,14 @@ function createServer({ dataDir, password, publicUrl = '' }) {
 <meta property="og:url" content="${esc(url)}">
 <meta property="og:image" content="${esc(`${base(req)}/preview.png`)}">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">`;
-    const page = fs.readFileSync(path.join(PUBLIC, 'viewer.html'), 'utf8').replace('<!--META-->', () => tags);
-    html(res, rec ? 200 : 404, page, CSP);
+    html(res, found ? 200 : 404, fs.readFileSync(path.join(PUBLIC, file), 'utf8').replace('<!--META-->', () => tags), CSP);
   }
 
   function live(req, res, id) {
     const rec = load(id);
-    if (!rec) return send(res, 404, { error: 'Match not found' });
+    if (!rec) return send(res, 404, { error: 'Not found' });
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
-    res.write(`retry: 3000\ndata: ${JSON.stringify(publicView(rec))}\n\n`);
+    res.write(`retry: 3000\ndata: ${JSON.stringify(publicView(id))}\n\n`);
     if (!watchers.has(id)) watchers.set(id, new Set());
     const set = watchers.get(id);
     set.add(res);
@@ -129,22 +162,26 @@ function createServer({ dataDir, password, publicUrl = '' }) {
     if (key.length < 32) return send(res, 401, { error: 'Match key is missing' }, undefined, CORS);
     const rec = load(id); // after the await, so nothing can change between check and save
     if (rec) {
-      if (!same(sha(key).toString('hex'), rec.keyHash)) return send(res, 403, { error: 'This match belongs to another scorer' }, undefined, CORS);
+      if (!same(sha(key).toString('hex'), rec.keyHash)) return send(res, 403, { error: 'This belongs to another scorer' }, undefined, CORS);
     } else if (!passwordOk(req)) return send(res, 401, { error: 'The scorer password is wrong' }, undefined, CORS);
     if (!data || !Number.isInteger(data.rev) || data.rev < 1) return send(res, 400, { error: 'Revision is missing' }, undefined, CORS);
     if (rec && data.rev < rec.rev) return send(res, 409, { error: 'A newer score is already online', rev: rec.rev }, undefined, CORS);
     if (rec && data.rev === rec.rev) return send(res, 200, { ok: true, rev: rec.rev }, undefined, CORS);
-    const match = { setup: null, events: data.match && data.match.events };
+    const isCup = id.startsWith('cup-'), next = { keyHash: rec ? rec.keyHash : sha(key).toString('hex'), rev: data.rev, updated: new Date().toISOString() };
     try {
-      match.setup = engine.checkSetup(data.match && data.match.setup);
-      engine.replay(match);
+      if (isCup) next.cup = Cup.check(data.cup);
+      else {
+        next.match = { setup: engine.checkSetup(data.match && data.match.setup), events: data.match.events };
+        engine.replay(next.match);
+      }
     } catch (err) {
       if (err instanceof engine.ScoringError) return send(res, 422, { error: err.message }, undefined, CORS);
       throw err;
     }
-    const next = { keyHash: rec ? rec.keyHash : sha(key).toString('hex'), rev: data.rev, updated: new Date().toISOString(), match };
     save(id, next);
-    for (const r of watchers.get(id) || []) r.write(`data: ${JSON.stringify(publicView(next))}\n\n`);
+    if (isCup) link(id.slice(4), next.cup);
+    tell(id);
+    if (cupsOf.has(id)) tell(`cup-${cupsOf.get(id)}`);
     send(res, 200, { ok: true, rev: next.rev }, undefined, CORS);
   }
   // The desktop app saves from its own window, so other origins are allowed. Access is by key, never by cookie.
@@ -155,15 +192,17 @@ function createServer({ dataDir, password, publicUrl = '' }) {
       const p = new URL(req.url, 'http://x').pathname;
       const isGet = req.method === 'GET' || req.method === 'HEAD';
       let m;
-      if ((m = p.match(/^\/api\/matches\/([^/]+)(\/live)?$/)) && ID.test(m[1])) {
+      if ((m = p.match(/^\/api\/(matches|cups)\/([^/]+)(\/live)?$/)) && ID.test(m[2])) {
+        const name = m[1] === 'cups' ? `cup-${m[2]}` : m[2];
         if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
-        if (req.method === 'PUT' && !m[2]) return await put(req, res, m[1]);
-        if (req.method === 'GET' && m[2]) return live(req, res, m[1]);
-        if (isGet) { const rec = load(m[1]); return rec ? send(res, 200, publicView(rec), undefined, CORS) : send(res, 404, { error: 'Match not found' }, undefined, CORS); }
+        if (req.method === 'PUT' && !m[3]) return await put(req, res, name);
+        if (req.method === 'GET' && m[3]) return live(req, res, name);
+        if (isGet) return load(name) ? send(res, 200, publicView(name), undefined, CORS) : send(res, 404, { error: 'Not found' }, undefined, CORS);
       }
       if (!isGet) return send(res, 405, { error: 'Not allowed' });
       if (p === '/healthz') return send(res, 200, { ok: true });
       if ((m = p.match(/^\/m\/([^/]+)$/)) && ID.test(m[1])) return viewerPage(req, res, m[1]);
+      if ((m = p.match(/^\/t\/([^/]+)$/)) && ID.test(m[1])) return cupPage(req, res, m[1]);
       if (p === '/') return html(res, 200, fs.readFileSync(path.join(PUBLIC, 'admin.html')), CSP.replace("connect-src 'self' blob:", 'connect-src *'));
       const name = p.slice(1);
       if (/^(models\/|stage3d)/.test(name) && FILES.has(name)) { // large and rarely changed: compressed, and kept by the phone

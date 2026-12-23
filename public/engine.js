@@ -33,23 +33,25 @@
     return s;
   }
 
+  function checkTeam(t, i) {
+    const name = cleanName(t && t.name, `Team ${i + 1} name`, 40);
+    if (!Array.isArray(t.players)) fail(`${name}: players are missing`);
+    const players = t.players.map((p) => cleanName(p, `${name}: a player name`, 40));
+    if (!isInt(players.length, 2, 15)) fail(`${name} needs 2 to 15 players`);
+    const seen = new Set();
+    for (const p of players) {
+      if (seen.has(p.toLowerCase())) fail(`${name}: "${p}" is listed twice`);
+      seen.add(p.toLowerCase());
+    }
+    const color = t.color == null ? ['blue', 'red'][i % 2] : t.color;
+    if (!Object.hasOwn(COLORS, color)) fail(`${name}: that colour is not available`);
+    return { name, players, color };
+  }
+
   function checkSetup(raw) {
     if (!raw || typeof raw !== 'object') fail('Match details are missing');
     if (!Array.isArray(raw.teams) || raw.teams.length !== 2) fail('Two teams are needed');
-    const teams = raw.teams.map((t, i) => {
-      const name = cleanName(t && t.name, `Team ${i + 1} name`, 40);
-      if (!Array.isArray(t.players)) fail(`${name}: players are missing`);
-      const players = t.players.map((p) => cleanName(p, `${name}: a player name`, 40));
-      if (!isInt(players.length, 2, 15)) fail(`${name} needs 2 to 15 players`);
-      const seen = new Set();
-      for (const p of players) {
-        if (seen.has(p.toLowerCase())) fail(`${name}: "${p}" is listed twice`);
-        seen.add(p.toLowerCase());
-      }
-      const color = t.color == null ? ['blue', 'red'][i] : t.color;
-      if (!Object.hasOwn(COLORS, color)) fail(`${name}: that colour is not available`);
-      return { name, players, color };
-    });
+    const teams = raw.teams.map(checkTeam);
     if (teams[0].name.toLowerCase() === teams[1].name.toLowerCase()) fail('The two teams need different names');
     if (!isInt(raw.overs, 1, 100)) fail('Overs must be between 1 and 100');
     const maxPerBowler = raw.maxPerBowler || 0; // 0 = no limit
@@ -168,7 +170,7 @@
       return list;
     };
 
-    function finish(winner, text) { st.phase = 'done'; st.need = null; st.result = { winner, text }; }
+    function finish(winner, text, tie) { st.phase = 'done'; st.need = null; st.result = { winner, text, tie: !!tie }; }
 
     function closeInnings(inn, why) {
       inn.closed = why;
@@ -180,7 +182,7 @@
       const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
       if (inn.runs > first.runs) finish(inn.batting, `${name(inn.batting)} won by ${plural(size(inn.batting) - 1 - inn.wickets, 'wicket')}`);
       else if (inn.runs < first.runs) finish(first.batting, `${name(first.batting)} won by ${plural(first.runs - inn.runs, 'run')}`);
-      else finish(null, 'Match tied');
+      else finish(null, 'Match tied', true);
     }
 
     // Work out what the scorer has to do next.
@@ -460,5 +462,5 @@
     return lines.join('\n');
   }
 
-  return { replay, checkSetup, oversText, rate, howOut, chase, statusLine, scoreLine, message, playerName: setupName, describe, zone, COLORS, INFO, ScoringError, KINDS, EXTRAS };
+  return { replay, checkSetup, checkTeam, cleanName, oversText, rate, howOut, chase, statusLine, scoreLine, message, playerName: setupName, describe, zone, COLORS, INFO, ScoringError, KINDS, EXTRAS };
 });

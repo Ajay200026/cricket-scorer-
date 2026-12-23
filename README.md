@@ -18,6 +18,15 @@ After six legal balls the batters change ends automatically and the names swap o
 
 Only the admin's computer can change the score. People with the link can only watch.
 
+## Tournaments
+Choose **New tournament**, add 2 to 16 teams, and the app makes the matches: every team plays every other team once. Press **Start match** on any of them to score it. The points table, net run rate and finals follow by themselves.
+
+- Points: 2 for a win, 1 each for a tie or no result. You can change this under **Change rules**.
+- Level on points: the better net run rate (NRR) is higher. NRR is runs scored per over minus runs conceded per over. A side that is all out counts as having used all its overs. Abandoned matches and walkovers do not change it.
+- Finals: 1st v 4th and 2nd v 3rd, then the final. You can also have only a final, or no finals. If a final is tied, you choose who goes through.
+- A match can be added, removed, given a date and ground, or marked **Not played**.
+- The tournament has its own link for the WhatsApp group, with the table, fixtures, results and live scores. An online server must run this version or newer to show it.
+
 ## Let the whole group watch (online server)
 Without a server, the link works only on phones using the same Wi-Fi as the scoring computer. For everyone else, run the server on any host that runs Node 20+ or Docker, has HTTPS and **keeps files between restarts**. It has no packages to install.
 
@@ -39,10 +48,10 @@ Keep scoring. Every ball is saved on the computer and sent when the connection r
     npm run dist:win     # Windows installer
     node test/replay-real.js <folder>   # compare with real matches in Cricsheet JSON format
 
-`public/engine.js` holds all the cricket rules. A match is a list of events, and the score is recalculated from them.
+`public/engine.js` holds all the cricket rules, and `public/cup.js` the tournament rules. A match is a list of events, and the score is recalculated from them.
 
 ## Not supported yet
-Penalty runs, rain rule (DLS), super overs, multi-day matches, and correcting an old wicket without undoing back to it.
+Groups within a tournament, penalty runs, rain rule (DLS), super overs, multi-day matches, and correcting an old wicket without undoing back to it.
 
 Fonts: Barlow and Barlow Condensed, SIL Open Font License (`public/fonts/LICENSE.txt`).
 
@@ -56,4 +65,4 @@ The scoreboard plays each ball with the models of the "Cricket 3D model kit" (`p
 
 ## Releases
 
-Raise `version` in `package.json` and push to `main`. GitHub then tests the app, builds it on Windows and Linux, starts each build once, and publishes the files. The download page is `docs/index.html`, served by GitHub Pages.
+Raise `version` in `package.json` and push to `main`. GitHub then tests the app, builds it on Windows and Linux, starts each build once, and publishes the files. The download page is `docs/index.html`, served by Vercel.

@@ -83,6 +83,21 @@ td small{display:block;color:var(--soft);font-size:.92rem}td.strong{font-weight:
 .ovr li:last-child{border:0}.ovr .at{color:var(--soft);padding-top:.35rem}
 .ovr li .ball{background:var(--raise)}.ovr li .ball.four,.ovr li .ball.six{background:var(--sun)}.ovr li .ball.wkt{background:#c22f34}
 .ovr li.edit{grid-template-columns:2.6rem auto 1fr auto}
+/* Tournament */
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:.5rem .95rem;border:1px solid var(--line);background:var(--raise);border-radius:10px;color:inherit;text-decoration:none}.btn:hover{background:#284150}
+.cuplink{margin-top:1rem;width:100%;justify-content:center;font-weight:600}
+.back{margin-bottom:1rem}
+.dot{display:inline-block;flex:none;width:.8em;height:.8em;border-radius:3px;margin-right:.5em;vertical-align:-.04em}
+.cuphead h1{font-size:clamp(2.2rem,8vw,3.4rem)!important}
+.champ{padding-right:6rem}.champ .top{margin-right:-4.8rem}.champ::after{content:"🏆";position:absolute;right:1rem;bottom:.3rem;font-size:4.2rem;line-height:1}
+.points .who{display:flex;align-items:baseline}.points .pos{flex:none;min-width:1.25rem;color:var(--soft)}.points td{vertical-align:middle;padding-block:.6rem}.points .pts{font:700 1.45rem/1 var(--cond)}.points abbr{text-decoration:none}
+.points tr.cut td{border-bottom:2px solid var(--sun)}.points+p{margin-top:.8rem}
+.game{padding:.85rem 0;border-bottom:1px solid var(--line)}.game:last-child{border:0;padding-bottom:0}
+.game .info{display:flex;justify-content:space-between;gap:1rem;color:var(--soft);font-size:.94rem;margin-bottom:.2rem}
+.livetag{color:var(--sun)}
+.side{display:flex;align-items:baseline;font-size:1.1rem;padding:.12rem 0}.side .nm{flex:1;min-width:0;overflow-wrap:anywhere}.side.won{font-weight:600}.side.tba{color:var(--soft)}
+.side .runs{font:700 1.4rem/1.1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}.side small{font-size:1rem;font-weight:600;color:var(--soft)}.game.done .side:not(.won) .runs{color:var(--soft)}
+.teams textarea,textarea.short{min-height:8.5rem}.teams .card{margin-top:0}.teams{margin-top:1rem}
 /* Charts */
 .chart{position:relative}.chart svg{width:100%;height:auto;display:block;overflow:visible}
 .chart text{fill:var(--soft);font:13px Barlow,sans-serif}.chart .lab{fill:var(--ink);font-weight:600}

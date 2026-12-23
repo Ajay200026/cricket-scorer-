@@ -13,9 +13,12 @@
   const settings = read('cs.settings', { server: '', password: '' });
   const ids = () => read('cs.index', []);
   const loadMatch = (id) => read(`cs.m.${id}`, null);
+  const cupIds = () => read('cs.cups', []);
+  const loadCup = (id) => read(`cs.t.${id}`, null);
   const random = (n, chars) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => chars[b % chars.length]).join('');
 
-  let doc = null;        // the open match: { id, key, rev, match, synced, syncedTo }
+  let doc = null;        // the open match: { id, key, rev, match, synced, syncedTo, cup: id of its tournament }
+  let cup = null;        // the open tournament: { id, key, rev, cup, synced, syncedTo }
   let armed = null;      // extra chosen for the next ball
   let nbRuns = 'bat';
   let info = {};         // description of the next ball: length, line, shot, spot
@@ -33,39 +36,58 @@
   }
 
   /* ---- Sending to the server ---- */
+  // Sends the open match or tournament first, then anything else that belongs to a tournament and is not online yet.
   let sending = false, syncState = '', syncText = '';
-  const isSynced = () => doc && doc.synced === doc.rev && doc.syncedTo === serverUrl();
+  const onScreen = () => doc || cup;
+  const isSynced = (d) => !!d && d.synced === d.rev && d.syncedTo === serverUrl();
+  const slot = (d) => (d.cup && !d.match ? `cs.t.${d.id}` : `cs.m.${d.id}`);
   function setSync(state, text) {
     const changed = syncState !== state;
     syncState = state; syncText = text;
-    $('sync').className = `sync ${state}`; $('sync').textContent = doc ? text : '';
+    $('sync').className = `sync ${state}`; $('sync').textContent = onScreen() ? text : '';
     return changed;
   }
-  async function sync() {
-    if (!doc || sending || isSynced()) return;
-    sending = true;
-    const sent = doc, rev = doc.rev, to = serverUrl();
-    let changed = false;
+  function waiting() {
+    const list = [doc, cup];
+    for (const id of cupIds()) { const c = cup && cup.id === id ? cup : loadCup(id); if (c) list.push(c, ...c.cup.fixtures.filter((f) => f.match && !(doc && doc.id === f.match)).map((f) => loadMatch(f.match))); }
+    return list.filter((d) => d && !isSynced(d));
+  }
+  async function sendOne(sent) {
+    const rev = sent.rev, to = serverUrl(), isCup = slot(sent).startsWith('cs.t.'), mine = () => onScreen() && onScreen().id === sent.id;
+    let r;
     try {
-      const r = await fetch(`${to}/api/matches/${sent.id}`, {
+      r = await fetch(`${to}/api/${isCup ? 'cups' : 'matches'}/${sent.id}`, {
         method: 'PUT', signal: AbortSignal.timeout(10000),
         headers: { 'Content-Type': 'application/json', 'X-Match-Key': sent.key, 'X-Scorer-Password': encodeURIComponent(password()) },
-        body: JSON.stringify({ rev, match: sent.match }),
+        body: JSON.stringify(isCup ? { rev, cup: sent.cup } : { rev, match: sent.match }),
       });
-      if (r.ok) {
-        const first = sent.syncedTo !== to;
-        sent.synced = rev; sent.syncedTo = to;
-        write(`cs.m.${sent.id}`, sent);
-        if (doc === sent) changed = setSync('ok', 'Scoreboard is live') || first;
-      } else if (doc === sent) {
-        const body = await r.json().catch(() => ({}));
-        changed = setSync('bad', r.status === 401 ? 'Not live: check the scorer password in Settings' : `Not live: ${body.error || `server error ${r.status}`}`);
-      }
     } catch {
-      if (doc === sent) changed = setSync('bad', 'Not live: no connection. Scores are saved here and will be sent later');
+      return { stop: true, changed: mine() && setSync('bad', 'Not live: no connection. Scores are saved here and will be sent later') };
+    }
+    if (r.ok) {
+      // It may have been opened or changed while it was being sent, so mark the newest copy
+      const now = [doc, cup].find((d) => d && d.id === sent.id) || read(slot(sent), null);
+      if (!now) return { changed: false };
+      const first = now.syncedTo !== to;
+      now.synced = rev; now.syncedTo = to; write(slot(now), now);
+      return { changed: mine() && (setSync('ok', isCup ? 'Tournament page is live' : 'Scoreboard is live') || first) };
+    }
+    const body = await r.json().catch(() => ({}));
+    return { stop: r.status === 401 || r.status === 429, changed: mine() && setSync('bad', r.status === 401 ? 'Not live: check the scorer password in Settings' : `Not live: ${body.error || `server error ${r.status}`}`) };
+  }
+  async function sync() {
+    if (sending) return;
+    sending = true;
+    let changed = false; const tried = new Set();
+    try {
+      for (let d; (d = waiting().find((x) => !tried.has(`${x.id}${x.rev}`)));) {
+        tried.add(`${d.id}${d.rev}`);
+        const r = await sendOne(d);
+        changed = r.changed || changed;
+        if (r.stop) break;
+      }
     } finally { sending = false; }
     if (changed && !dlg.open) render();
-    if (doc && doc.rev !== rev && syncState === 'ok') sync();
   }
   setInterval(sync, 5000);
   window.addEventListener('online', sync);
@@ -118,8 +140,12 @@
 
   /* ---- Screens ---- */
   function home() {
-    doc = null; setSync('', '');
-    const list = ids().map((id) => [id, loadMatch(id)]).filter(([, d]) => d);
+    doc = null; cup = null; setSync('', '');
+    const cups = cupIds().map(loadCup).filter(Boolean), known = new Set(cups.map((c) => c.id));
+    const list = ids().map((id) => [id, loadMatch(id)]).filter(([, d]) => d && !known.has(d.cup));
+    const cupItems = cups.map((c) => el('li', {}, el('div', {}, el('strong', {}, c.cup.name), el('div', { class: 'small muted' }, `${window.Cup.headline(c.cup, cupUi.viewOf(c.cup))}.`)),
+      el('button', { on: { click: () => openCup(c.id) } }, 'Open'),
+      el('button', { 'aria-label': `Remove ${c.cup.name}`, on: { click: () => openDialog('Remove this tournament?', el('p', {}, 'The tournament and all its matches are removed from this computer and can no longer be scored here. Pages already online stay online.'), 'Remove tournament', () => { c.cup.fixtures.forEach((f) => f.match && dropMatch(f.match)); write('cs.cups', cupIds().filter((x) => x !== c.id)); localStorage.removeItem(`cs.t.${c.id}`); home(); }, true) } }, 'Remove')));
     const items = list.map(([id, d]) => {
       const st = E.replay(d.match);
       const inn = st.innings[st.innings.length - 1];
@@ -128,38 +154,64 @@
       el('button', { on: { click: () => open(id) } }, st.phase === 'done' ? 'View' : 'Continue'),
       el('button', { 'aria-label': `Remove ${st.setup.teams.map((t) => t.name).join(' vs ')}`, on: { click: () => openDialog('Remove this match?', el('p', {}, 'It is removed from this computer and can no longer be scored here. A scoreboard already online stays online.'), 'Remove match', () => { write('cs.index', ids().filter((x) => x !== id)); localStorage.removeItem(`cs.m.${id}`); home(); }, true) } }, 'Remove'));
     });
-    app.replaceChildren(el('div', { class: 'row' }, el('button', { class: 'primary', on: { click: setupScreen } }, 'New match'), el('button', { on: { click: restore } }, 'Open backup file')),
-      el('section', { class: 'card' }, el('h2', {}, 'Your matches'), items.length ? el('ul', { class: 'matches' }, items) : el('p', { class: 'muted' }, 'No matches yet. Choose New match to add the teams and start scoring.')));
+    app.replaceChildren(...[el('div', { class: 'row' }, el('button', { class: 'primary', on: { click: setupScreen } }, 'New match'), el('button', { class: 'primary', on: { click: () => cupUi.setup() } }, 'New tournament'), el('button', { on: { click: restore } }, 'Open backup file')),
+      cupItems.length > 0 && el('section', { class: 'card' }, el('h2', {}, 'Your tournaments'), el('ul', { class: 'matches' }, cupItems)),
+      el('section', { class: 'card' }, el('h2', {}, cupItems.length ? 'Other matches' : 'Your matches'), items.length ? el('ul', { class: 'matches' }, items) : el('p', { class: 'muted' }, cupItems.length ? 'Matches outside a tournament appear here.' : 'No matches yet. Choose New match for one game, or New tournament for fixtures and a points table.'))].filter(Boolean));
   }
 
   function open(id) {
     doc = loadMatch(id); armed = null; error = ''; msgType = null; info = {};
-    if (isSynced()) setSync('ok', 'Scoreboard is live'); else setSync('', 'Sending the scoreboard…');
+    if (doc.cup) cup = loadCup(doc.cup);
+    if (isSynced(doc)) setSync('ok', 'Scoreboard is live'); else setSync('', 'Sending the scoreboard…');
     render(); sync();
   }
+  function openCup(id) {
+    doc = null; cup = loadCup(id); cupUi.set(cup); error = '';
+    if (isSynced(cup)) setSync('ok', 'Tournament page is live'); else setSync('', 'Sending the tournament…');
+    render(); window.scrollTo(0, 0); sync();
+  }
   function store(d) { write(`cs.m.${d.id}`, d); write('cs.index', [d.id, ...ids().filter((x) => x !== d.id)]); }
+  function storeCup(d) { write(`cs.t.${d.id}`, d); write('cs.cups', [d.id, ...cupIds().filter((x) => x !== d.id)]); }
+  function dropMatch(id) { write('cs.index', ids().filter((x) => x !== id)); localStorage.removeItem(`cs.m.${id}`); }
+  const fresh = (extra) => ({ id: random(10, 'abcdefghijkmnpqrstuvwxyz23456789'), key: random(40, 'abcdefghijklmnopqrstuvwxyzABCDEF0123456789'), rev: 1, synced: 0, syncedTo: '', ...extra });
+  function download(name, data) {
+    const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: name });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  const bare = ({ id, key, rev, match, cup: c }) => ({ id, key, rev, match, cup: c });
+  const backupCup = (c) => download(`tournament-${c.id}.json`, { app: 'cricket-scorer-cup', id: c.id, key: c.key, rev: c.rev, cup: c.cup, matches: c.cup.fixtures.map((f) => f.match && loadMatch(f.match)).filter(Boolean).map(bare) });
 
   function backup() {
-    const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify({ app: 'cricket-scorer', id: doc.id, key: doc.key, rev: doc.rev, match: doc.match })], { type: 'application/json' })), download: `match-${doc.id}.json` });
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    download(`match-${doc.id}.json`, { app: 'cricket-scorer', ...bare(doc) });
   }
   function restore() {
     const input = el('input', { type: 'file', accept: '.json,application/json' });
     input.addEventListener('change', async () => {
       try {
         const d = JSON.parse(await input.files[0].text());
-        if (d.app !== 'cricket-scorer' || !/^[a-z0-9]{10}$/.test(d.id) || typeof d.key !== 'string' || !Number.isInteger(d.rev)) throw new Error();
-        E.replay(d.match);
-        const have = loadMatch(d.id);
-        if (!have || have.rev < d.rev) store({ id: d.id, key: d.key, rev: d.rev, match: d.match, synced: 0, syncedTo: '' });
-        open(d.id);
-      } catch { openDialog('This file could not be opened', el('p', {}, 'Choose a match backup saved by Cricket Scorer.'), 'OK', () => ''); }
+        const okId = (x) => /^[a-z0-9]{10}$/.test(x.id) && typeof x.key === 'string' && Number.isInteger(x.rev);
+        const take = (x) => { const have = loadMatch(x.id); if (!have || have.rev < x.rev) store({ ...bare(x), synced: 0, syncedTo: '' }); };
+        if (d.app === 'cricket-scorer-cup' && okId(d) && Array.isArray(d.matches) && d.matches.every(okId)) {
+          const clean = window.Cup.check(d.cup); d.matches.forEach((x) => E.replay(x.match));
+          d.matches.forEach(take);
+          const have = loadCup(d.id);
+          if (!have || have.rev < d.rev) storeCup({ id: d.id, key: d.key, rev: d.rev, cup: clean, synced: 0, syncedTo: '' });
+          return openCup(d.id);
+        }
+        if (d.app !== 'cricket-scorer' || !okId(d)) throw new Error();
+        E.replay(d.match); take(d); open(d.id);
+      } catch { openDialog('This file could not be opened', el('p', {}, 'Choose a backup saved by Cricket Scorer.'), 'OK', () => ''); }
     });
     input.click();
   }
 
+  const swatches = (label, get, set) => {
+    const box = el('div', { class: 'swatches', role: 'group', 'aria-label': label });
+    const paint = () => box.replaceChildren(...Object.entries(E.COLORS).map(([k, c]) => el('button', { type: 'button', style: { '--c': c }, 'aria-label': k, title: k, 'aria-pressed': String(get() === k), on: { click: () => { set(k); paint(); } } })));
+    paint(); return box;
+  };
   function setupScreen() {
-    doc = null; setSync('', '');
+    doc = null; cup = null; setSync('', '');
     const f = {
       title: el('input', { maxlength: 80 }), venue: el('input', { maxlength: 80 }),
       n: [el('input', { maxlength: 40, required: true }), el('input', { maxlength: 40, required: true })],
@@ -172,12 +224,7 @@
     f.n.forEach((x) => x.addEventListener('input', names));
     f.overs.addEventListener('input', () => { f.max.value = Math.ceil((Number(f.overs.value) || 0) / 5); });
     const err = el('p', { class: 'error', role: 'alert' });
-    const swatches = (i) => {
-      const box = el('div', { class: 'swatches', role: 'group', 'aria-label': `Team ${i + 1} colour` });
-      const paint = () => box.replaceChildren(...Object.entries(E.COLORS).map(([k, c]) => el('button', { type: 'button', style: { '--c': c }, 'aria-label': k, title: k, 'aria-pressed': String(f.color[i] === k), on: { click: () => { f.color[i] = k; paint(); } } })));
-      paint(); return box;
-    };
-    const team = (i) => el('section', { class: 'card stack' }, el('label', {}, `Team ${i + 1} name`, f.n[i]), swatches(i),
+    const team = (i) => el('section', { class: 'card stack' }, el('label', {}, `Team ${i + 1} name`, f.n[i]), swatches(`Team ${i + 1} colour`, () => f.color[i], (k) => { f.color[i] = k; }),
       el('label', {}, 'Players ', el('span', { class: 'muted' }, '(one on each line, 2 to 15)'), f.p[i]),
       el('button', { type: 'button', on: { click: () => { f.p[i].value = Array.from({ length: 11 }, (_, k) => `Player ${k + 1}`).join('\n'); } } }, 'Use Player 1 to Player 11'));
     const submit = (ev) => {
@@ -190,7 +237,7 @@
       };
       try {
         const clean = E.checkSetup(setup);
-        const d = { id: random(10, 'abcdefghijkmnpqrstuvwxyz23456789'), key: random(40, 'abcdefghijklmnopqrstuvwxyzABCDEF0123456789'), rev: 1, match: { setup: clean, events: [] }, synced: 0, syncedTo: '' };
+        const d = fresh({ match: { setup: clean, events: [] } });
         store(d); open(d.id);
       } catch (e2) { if (!(e2 instanceof E.ScoringError)) throw e2; err.textContent = e2.message; }
     };
@@ -343,22 +390,27 @@
   }
 
   /* ---- WhatsApp ---- */
+  const cupLink = (id) => `${shareBase()}/t/${id}`;
+  const reach = (live, what) => (!live ? el('p', { class: 'note' }, `The ${what} is not online yet, so the link will not open. You can keep scoring.`)
+    : localOnly() && el('p', { class: 'note' }, `${/\/\/(localhost|127\.)/.test(shareBase()) ? 'This link only opens on this computer.' : 'This link only opens on phones using the same Wi-Fi as this computer.'} To reach everyone in the group, add your online server in Settings.`));
+  function sendRow(text, live, url, label) {
+    const copy = el('button', { on: { click: async () => { copy.textContent = (await copyText(text)) ? 'Copied' : 'Copy failed'; setTimeout(() => { copy.textContent = 'Copy message'; }, 1500); } } }, 'Copy message');
+    return el('div', { class: 'row' }, el('button', { class: 'wa', disabled: !live, on: { click: () => window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener') } }, 'Send on WhatsApp'), copy,
+      el('button', { disabled: !live, on: { click: () => window.open(url, '_blank', 'noopener') } }, label));
+  }
   function whatsapp(st) {
     const inn = st.innings[st.innings.length - 1];
     const live = doc.syncedTo === serverUrl();
     const suggested = st.phase === 'done' ? 'result' : !inn ? 'start' : inn.overs.length && inn.overs[inn.overs.length - 1].balls.slice(-1)[0].wicket ? 'wicket' : inn.overs.length ? 'over' : 'start';
     const type = msgType || suggested;
-    const text = E.message(st, type, link());
+    const text = E.message(st, type, link()) + (cup && type === 'result' ? `\nPoints table: ${cupLink(cup.id)}` : '');
     const types = [['start', 'Match started'], ['over', 'Score'], ['wicket', 'Wicket'], ['result', 'Result']];
     const usable = { start: true, over: !!inn, wicket: !!(inn && inn.fow.length), result: st.phase === 'done' };
-    const copy = el('button', { on: { click: async () => { copy.textContent = (await copyText(text)) ? 'Copied' : 'Copy failed'; setTimeout(() => { copy.textContent = 'Copy message'; }, 1500); } } }, 'Copy message');
     return el('section', { class: 'card' }, el('h2', {}, 'Share to WhatsApp group'),
-      !live ? el('p', { class: 'note' }, 'The scoreboard is not online yet, so the link will not open. You can keep scoring.')
-        : localOnly() && el('p', { class: 'note' }, `${/\/\/(localhost|127\.)/.test(shareBase()) ? 'This link only opens on this computer.' : 'This link only opens on phones using the same Wi-Fi as this computer.'} To reach everyone in the group, add your online server in Settings.`),
+      reach(live, 'scoreboard'),
       el('div', { class: 'row', role: 'group', 'aria-label': 'Message type' }, types.map(([k, t]) => el('button', { 'aria-pressed': String(type === k), disabled: !usable[k], on: { click: () => { msgType = k; render(); } } }, t))),
       el('pre', { class: 'msg' }, text),
-      el('div', { class: 'row' }, el('button', { class: 'wa', disabled: !live, on: { click: () => window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener') } }, 'Send on WhatsApp'), copy,
-        el('button', { disabled: !live, on: { click: () => window.open(link(), '_blank', 'noopener') } }, 'Open scoreboard')),
+      sendRow(text, live, link(), 'Open scoreboard'),
       el('p', { class: 'small muted' }, 'WhatsApp opens with this message ready. Choose your group and press Send.'));
   }
   async function copyText(t) {
@@ -369,7 +421,7 @@
   }
 
   function render() {
-    if (!doc) return;
+    if (!doc) { if (cup) cupUi.render(); return; }
     const st = E.replay(doc.match);
     const inn = st.innings[st.innings.length - 1];
     let panel;
@@ -378,7 +430,8 @@
     else if (st.need === 'batter') panel = picker('Who is the next batter?', batters(st, inn), (id) => add({ t: 'batter', id }), `They will be ${inn.strike === null ? 'on strike' : "at the bowler's end"}.`);
     else if (st.need === 'bowler') panel = picker('Who bowls the next over?', bowlers(st, inn), (id) => add({ t: 'bowler', id }));
     else panel = padPanel(st, inn);
-    app.replaceChildren(el('div', { class: 'scoring' },
+    const back = cup && el('button', { class: 'back', on: { click: () => openCup(cup.id) } }, `Back to ${cup.cup.name}`);
+    app.replaceChildren(...[back].filter(Boolean), el('div', { class: 'scoring' },
       el('div', {}, board(st), swapNote(st), crease(st), panel, st.need === 'ball' && tellPanel(st, inn), inn && report(st, inn, correctBall, 3)),
       el('div', {}, whatsapp(st), ...st.innings.slice().reverse().map((i) => card(st, i)), el('section', { class: 'card' }, el('h2', {}, 'Match tools'), el('div', { class: 'row' }, el('button', { on: { click: namesDialog } }, 'Edit player names')), el('h3', {}, 'Backup'), el('p', { class: 'small muted' }, 'Saves the whole match, including permission to keep scoring it. Do not share this file in the group.'), el('div', { class: 'row' }, el('button', { on: { click: backup } }, 'Save backup file'))))));
   }
@@ -404,10 +457,16 @@
       let url = s.value.trim();
       if (url) { try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) throw new Error(); url = u.origin; } catch { return 'Enter a full address, such as https://scores.example.com'; } }
       settings.server = url; settings.password = p.value; write('cs.settings', settings);
-      if (doc) setSync('', 'Sending the scoreboard…');
+      if (onScreen()) setSync('', 'Sending…');
       sync(); return '';
     });
   }
+  const cupUi = window.CupAdmin({
+    app, openDialog, closeDialog: () => dlg.close(), select, swatches, loadMatch, dropMatch, home, openCup, openMatch: open, backupCup, serverUrl, cupLink, reach, sendRow,
+    newMatch: (setup, id) => { const d = fresh({ cup: id, match: { setup, events: [] } }); store(d); return d; },
+    newCup: (c) => { const d = fresh({ cup: c }); storeCup(d); return d; },
+    saveCup: (d) => { try { write(`cs.t.${d.id}`, d); } catch { return false; } sync(); return true; },
+  });
   $('btn-home').addEventListener('click', home);
   $('btn-settings').addEventListener('click', settingsDialog);
   home();

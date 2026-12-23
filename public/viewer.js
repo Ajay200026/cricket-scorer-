@@ -207,7 +207,7 @@
     };
     const buttons = Object.entries(panels).map(([k, [t]]) => el('button', { role: 'tab', id: `t-${k}`, 'aria-controls': `p-${k}`, 'aria-selected': String(tab === k), on: { click: () => { tab = k; draw(); $(`t-${k}`).focus({ preventScroll: true }); } } }, t));
     const old = view.querySelector('.tabs'), sx = old ? old.scrollLeft : 0;
-    view.replaceChildren(el('div', { class: 'tabs', role: 'tablist' }, buttons), ...Object.entries(panels).map(([k, [, kids]]) => el('div', { class: k === 'live' || k === 'charts' ? 'panel noprint' : 'panel', id: `p-${k}`, role: 'tabpanel', 'aria-labelledby': `t-${k}`, hidden: tab !== k }, kids)));
+    view.replaceChildren(...(data.cup ? [el('a', { class: 'btn cuplink', href: `/t/${data.cup.id}` }, `${data.cup.name}: points table and fixtures`)] : []), el('div', { class: 'tabs', role: 'tablist' }, buttons), ...Object.entries(panels).map(([k, [, kids]]) => el('div', { class: k === 'live' || k === 'charts' ? 'panel noprint' : 'panel', id: `p-${k}`, role: 'tabpanel', 'aria-labelledby': `t-${k}`, hidden: tab !== k }, kids)));
     view.querySelector('.tabs').scrollLeft = sx;
     document.title = inn ? `${E.scoreLine(st, inn)} - live score` : st.setup.teams.map((t) => t.name).join(' vs ');
     $('announce').textContent = `Updated ${new Date(data.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. This page updates by itself.`;

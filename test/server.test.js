@@ -36,8 +36,26 @@ test('saving, permissions, live updates and restart', async (t) => {
   await reader.cancel();
   assert.equal((await put(id, 2, match(1))).status, 409, 'an old score cannot replace a newer one');
 
+  // a tournament page follows the matches in it, also after a restart
+  const Cup = require('../public/cup.js'), cid = 'cupcupcupc', cup = Cup.create({ name: '<b>Cup', overs: 5, rules: { win: 2, draw: 1, finals: 0 }, teams: [{ name: 'A', players: P('A') }, { name: 'B', players: P('B') }] });
+  const putCup = (rev, c, h = {}) => fetch(`${url}/api/cups/${cid}`, { method: 'PUT', headers: { 'X-Match-Key': key, 'X-Scorer-Password': encodeURIComponent('pä ss'), ...h }, body: JSON.stringify({ rev, cup: c }) });
+  assert.equal((await putCup(1, cup, { 'X-Scorer-Password': 'no' })).status, 401);
+  assert.equal((await putCup(1, { ...cup, teams: [] })).status, 422);
+  assert.equal((await putCup(1, cup)).status, 200);
+  cup.fixtures[0].match = id;
+  assert.equal((await putCup(2, cup, { 'X-Match-Key': 'z'.repeat(40) })).status, 403);
+  assert.equal((await putCup(2, cup)).status, 200);
+  assert.equal((await fetch(`${url}/api/matches/${cid}`)).status, 404, 'tournaments and matches do not mix');
+
   await stop(); await start();
-  assert.equal((await (await fetch(`${url}/api/matches/${id}`)).json()).rev, 3, 'kept after restart');
+  const cl = await fetch(`${url}/api/cups/${cid}/live`), cr = cl.body.getReader();
+  assert.match(dec.decode((await cr.read()).value), /"r":2,/);
+  assert.equal((await put(id, 4, match(3))).status, 200);
+  assert.match(dec.decode((await cr.read()).value), /"r":3,/, 'a ball in a match reaches the tournament page');
+  await cr.cancel();
+  assert.deepEqual((await (await fetch(`${url}/api/matches/${id}`)).json()).cup, { id: cid, name: '<b>Cup' });
+  const cp = await (await fetch(`${url}/t/${cid}`)).text(); assert.ok(!cp.includes('<b>Cup') && cp.includes('is being played now'));
+  assert.equal((await (await fetch(`${url}/api/matches/${id}`)).json()).rev, 4, 'kept after restart');
   for (let i = 0; i < 10; i++) await put('zzzzzzzzzz', 1, match(0), { 'X-Scorer-Password': 'no' });
   assert.equal((await put('zzzzzzzzzz', 1, match(0))).status, 429, 'password guessing is slowed');
 });
