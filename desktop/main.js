@@ -34,7 +34,7 @@ else {
 
     Menu.setApplicationMenu(null);
     win = new BrowserWindow({
-      width: 1240, height: 860, minWidth: 420, minHeight: 560, backgroundColor: '#eef1ec', title: 'Cricket Scorer',
+      width: 1240, height: 860, minWidth: 420, minHeight: 560, backgroundColor: '#0a1219', title: 'Cricket Scorer', icon: path.join(__dirname, '..', 'public', 'logo.png'),
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: [`--scorer=${Buffer.from(JSON.stringify(info)).toString('base64')}`] },
     });
     win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });

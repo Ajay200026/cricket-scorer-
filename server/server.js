@@ -14,7 +14,7 @@ const engine = require('../public/engine.js');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
-const FILES = new Set(['admin.html', 'admin.js', 'engine.js', 'viewer.js', 'style.css', 'preview.png', 'stage.js', 'stage3d.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']);
+const FILES = new Set(['admin.html', 'admin.js', 'engine.js', 'viewer.js', 'style.css', 'preview.png', 'logo.png', 'stage.js', 'stage3d.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']);
 for (const f of fs.readdirSync(path.join(PUBLIC, 'models'))) if (f.endsWith('.glb')) FILES.add(`models/${f}`);
 const packed = new Map(); // big files, compressed once
 const ID = /^[a-z0-9]{10}$/;
