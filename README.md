@@ -54,4 +54,4 @@ The scoreboard plays each ball with the models of the "Cricket 3D model kit" (`p
 
 ## Releases
 
-Push a tag such as `v0.2.1` (matching `version` in `package.json`). GitHub then tests the app, builds it on Windows and Linux, starts each build once, and publishes the files. The download page is `docs/index.html`, served by GitHub Pages.
+Raise `version` in `package.json` and push to `main`. GitHub then tests the app, builds it on Windows and Linux, starts each build once, and publishes the files. The download page is `docs/index.html`, served by GitHub Pages.

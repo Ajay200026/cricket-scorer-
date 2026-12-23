@@ -1,7 +1,7 @@
 {
   "name": "cricket-scorer",
   "version": "0.2.1",
-  "description": "Cricket scoring for Windows and Linux with a live scoreboard to share on WhatsApp",
+  "description": "Cricket scoring for Windows and Linux with a live scoreboard to share on WhatsApp and 3D replays",
   "author": "Cricket Scorer",
   "private": true,
   "homepage": "https://github.com/Ajay200026/cricket-scorer-",

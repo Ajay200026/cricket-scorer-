@@ -1,11 +1,28 @@
 name: Release
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: [package.json]
 permissions:
   contents: read
 jobs:
+  version: # publish only when package.json names a version that is not released yet
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      fresh: ${{ steps.v.outputs.fresh }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "fresh=no" >> "$GITHUB_OUTPUT"; else echo "fresh=yes" >> "$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
   build:
+    needs: version
+    if: needs.version.outputs.fresh == 'yes'
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
@@ -33,14 +50,15 @@ jobs:
             dist/CricketScorer-*.deb
           if-no-files-found: error
   publish:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with: { path: files, merge-multiple: true }
-      - run: gh release create "$GITHUB_REF_NAME" files/* --title "Cricket Scorer $GITHUB_REF_NAME" --notes "Windows - run CricketScorer-Windows-Setup.exe. Linux - use the .AppImage or the .deb. The Windows app is not code-signed, so Windows may ask you to confirm before it opens."
+      - run: gh release create "$TAG" files/* --target "$GITHUB_SHA" --title "Cricket Scorer $TAG" --notes "Windows - run CricketScorer-Windows-Setup.exe. Linux - use the .AppImage or the .deb. The Windows app is not code-signed, so Windows may ask you to confirm before it opens."
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
