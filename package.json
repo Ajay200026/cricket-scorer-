@@ -1,10 +1,10 @@
 {
   "name": "cricket-scorer",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Cricket scoring for Windows and Linux with a live scoreboard to share on WhatsApp",
   "author": "Cricket Scorer",
   "private": true,
-  "homepage": "https://example.com/cricket-scorer",
+  "homepage": "https://github.com/Ajay200026/cricket-scorer-",
   "main": "desktop/main.js",
   "scripts": {
     "start": "node server/server.js",
@@ -44,17 +44,20 @@
         "deb"
       ],
       "category": "Sports",
-      "maintainer": "Cricket Scorer"
+      "maintainer": "Cricket Scorer",
+      "artifactName": "CricketScorer-Linux.${ext}"
     },
     "win": {
       "target": [
-        "nsis"
+        "nsis",
+        "zip"
       ],
-      "signAndEditExecutable": false
+      "artifactName": "CricketScorer-Windows.${ext}"
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "CricketScorer-Windows-Setup.${ext}"
     }
   }
 }

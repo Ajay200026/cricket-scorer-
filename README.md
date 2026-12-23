@@ -1,5 +1,7 @@
 # Cricket Scorer
 
+**Download for Windows and Linux:** https://github.com/Ajay200026/cricket-scorer-/releases/latest
+
 The admin scores the match on a Windows or Linux computer. The WhatsApp group gets a link to a scoreboard that updates by itself after every ball.
 
 ## Score a match
@@ -49,3 +51,7 @@ The scoreboard plays each ball with the models of the "Cricket 3D model kit" (`p
 - `src/stage3d.js` is the replay. After changing it, run `npm run build` to renew `public/stage3d.js`.
 - `node tools/build-models.mjs <folder>` makes the small model files again from the kit's original `.glb` files.
 - Three.js is included under the MIT licence.
+
+## Releases
+
+Push a tag such as `v0.2.1` (matching `version` in `package.json`). GitHub then tests the app, builds it on Windows and Linux, starts each build once, and publishes the files. The download page is `docs/index.html`, served by GitHub Pages.

@@ -1,0 +1,46 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm test
+      - run: npx electron-builder --publish never
+      - name: Start the built app and wait for its server
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then "dist/win-unpacked/Cricket Scorer.exe" & else xvfb-run -a dist/linux-unpacked/cricket-scorer --no-sandbox & fi
+          for i in $(seq 40); do curl -fs http://127.0.0.1:3210/healthz && curl -fso /dev/null http://127.0.0.1:3210/models/stadium.glb && exit 0; sleep 1; done
+          echo "The app did not start"; exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            dist/CricketScorer-*.exe
+            dist/CricketScorer-*.zip
+            dist/CricketScorer-*.AppImage
+            dist/CricketScorer-*.deb
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" files/* --title "Cricket Scorer $GITHUB_REF_NAME" --notes "Windows - run CricketScorer-Windows-Setup.exe. Linux - use the .AppImage or the .deb. The Windows app is not code-signed, so Windows may ask you to confirm before it opens."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
