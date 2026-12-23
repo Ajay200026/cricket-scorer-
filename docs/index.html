@@ -5,54 +5,74 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cricket Scorer: score the match, share it live</title>
 <meta name="description" content="Free cricket scoring app for Windows and Linux. Score ball by ball and share a live scoreboard with 3D replays to your WhatsApp group.">
-<meta name="theme-color" content="#0a1219">
+<meta name="theme-color" content="#0b0d2a">
 <meta property="og:title" content="Cricket Scorer for Windows and Linux">
 <meta property="og:description" content="Score ball by ball and share a live scoreboard with 3D replays to your WhatsApp group.">
-<meta property="og:image" content="https://ajay200026.github.io/cricket-scorer-/preview.jpg">
+<meta property="og:image" content="https://cricket-scorer-live.vercel.app/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo.png">
+<link rel="preload" as="image" href="layers/stands.webp">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
-<header class="hero">
-  <img class="banner" src="banner.jpg" width="1536" height="652" alt="Cricket Scorer, cricket scoring app">
-  <div class="pitch" id="top">
-    <h1>Score the match. Your WhatsApp group watches it live.</h1>
-    <p>One person scores on a computer. Everyone else opens a link and sees the score, with a 3D replay of each ball.</p>
-    <div class="get" id="download">
-      <a class="btn main" data-os="win" href="https://github.com/Ajay200026/cricket-scorer-/releases/latest/download/CricketScorer-Windows-Setup.exe"><b>Download for Windows</b><span>Installer, 64-bit</span></a>
-      <a class="btn" data-os="linux" href="https://github.com/Ajay200026/cricket-scorer-/releases/latest/download/CricketScorer-Linux.AppImage"><b>Download for Linux</b><span>AppImage, 64-bit</span></a>
+<header class="hero" id="top">
+  <div class="scene">
+    <div class="layer sky" data-zoom=".05"></div>
+    <div class="layer stands" data-zoom=".22"></div>
+    <div class="layer field" data-zoom=".5"></div>
+    <img class="batter" src="layers/batter.webp" alt="" width="348" height="1056">
+    <div class="shade"></div>
+    <img class="ball" src="layers/ball.webp" alt="" width="372" height="372">
+    <div class="pitch">
+      <img class="shield" src="layers/shield.webp" width="846" height="587" alt="Cricket Scorer, cricket scoring app">
+      <h1>Score the match. Your WhatsApp group watches it live.</h1>
+      <p>One person scores on a computer. Everyone else opens a link and sees the score, with a 3D replay of each ball.</p>
+      <div class="get">
+        <a class="btn main" data-os="win" href="https://github.com/Ajay200026/cricket-scorer-/releases/latest/download/CricketScorer-Windows-Setup.exe"><b><i>Download for </i>Windows</b><span>Installer, 64-bit</span></a>
+        <a class="btn" data-os="linux" href="https://github.com/Ajay200026/cricket-scorer-/releases/latest/download/CricketScorer-Linux.AppImage"><b><i>Download for </i>Linux</b><span>AppImage, 64-bit</span></a>
+      </div>
     </div>
-    <p class="alt">Free. Also as a <a href="https://github.com/Ajay200026/cricket-scorer-/releases/latest/download/CricketScorer-Linux.deb">.deb for Ubuntu and Debian</a> or a <a href="https://github.com/Ajay200026/cricket-scorer-/releases/latest/download/CricketScorer-Windows.zip">Windows zip</a> that needs no installing.</p>
-    <p class="alt" id="onphone" hidden>The app runs on a computer. Open this page there to download it.</p>
   </div>
 </header>
 
 <main>
-  <section class="watch">
-    <div class="film"><video id="replay" poster="poster.jpg" width="960" height="540" muted loop playsinline preload="metadata" aria-label="3D replay from the app: a six over long-on, then a bowled wicket"><source src="replay.mp4" type="video/mp4"></video><button id="pause" type="button">Pause video</button></div>
-    <div><h2>See every ball again in 3D</h2><p>Tell the app how a ball was bowled and hit, and the replay shows it: the bounce, the shot, the catch and the umpire's signal. Players wear your team colours.</p></div>
+  <section class="six" aria-labelledby="six-h">
+    <div class="pin">
+      <canvas id="reel" width="1280" height="720" role="img" aria-label="3D replay from the app: the bowler runs in, the batter lofts the ball over long-on for six, and the umpire raises both arms"></canvas>
+      <div class="calls">
+        <h2 id="six-h" data-from="0" data-to=".12">Scroll to play the next ball</h2>
+        <p data-from=".12" data-to=".25"><b>Fast, good length, outside off</b>You tap how it was bowled.</p>
+        <p data-from=".25" data-to=".47"><b>Lofted over long-on</b>You tap where it went. The replay follows it.</p>
+        <p data-from=".47" data-to=".74"><b>Six!</b>Every phone in the group sees this.</p>
+        <p data-from=".74" data-to="1.1"><b>Umpire's signal</b>Then the score moves on.</p>
+      </div>
+    </div>
   </section>
 
-  <section class="split">
-    <div>
+  <section class="desk">
+    <div class="copy">
       <h2>Tap the runs. The app does the rest.</h2>
       <p>Press a button or a number key for each ball. Strike changes, overs, run rate, partnerships and bowling figures are worked out for you.</p>
-      <ul>
-        <li>Batters swap ends by themselves after six balls</li>
-        <li>Undo, or correct an older ball, at any time</li>
-        <li>Keeps working when the internet drops</li>
-      </ul>
     </div>
-    <img class="screen" src="scoring.jpg" width="1860" height="1290" loading="lazy" alt="Scoring screen with the score, the batters, run buttons and a ready WhatsApp message">
+    <div class="tilt"><img src="scoring.jpg" width="1860" height="1290" loading="lazy" alt="Scoring screen with the score, the batters, run buttons and a ready WhatsApp message"></div>
+    <ul>
+      <li>Batters swap ends by themselves after six balls</li>
+      <li>Undo, or correct an older ball, at any time</li>
+      <li>Keeps working when the internet drops</li>
+    </ul>
   </section>
 
-  <section class="split flip">
-    <div>
+  <section class="watch">
+    <div class="back" data-drift="-.16"></div>
+    <div class="phones">
+      <img data-drift=".1" src="phone.jpg" width="780" height="1600" loading="lazy" alt="Phone scoreboard showing 13 for no loss and a 3D replay of a six">
+      <img data-drift="-.12" src="report.jpg" width="780" height="1600" loading="lazy" alt="Ball-by-ball report on a phone">
+    </div>
+    <div class="copy">
       <h2>A scoreboard for every phone</h2>
       <p>The link opens in any browser, with nothing to install. The score updates after each ball.</p>
       <p>The ball-by-ball report, scorecard and charts are one tap away, and you can print them or save a PDF.</p>
     </div>
-    <div class="phones"><img src="phone.jpg" width="780" height="1600" loading="lazy" alt="Phone scoreboard showing 13 for no loss and a 3D replay of a six"><img src="report.jpg" width="780" height="1600" loading="lazy" alt="Ball-by-ball report on a phone"></div>
   </section>
 
   <section class="start">
@@ -62,15 +82,29 @@
       <li><h3>Add your teams</h3><p>Type the team names and players, choose colours, set the overs, and pick who bats first.</p></li>
       <li><h3>Share and score</h3><p>Press Send on WhatsApp and choose your group. Then score each ball, and the scoreboard follows.</p></li>
     </ol>
+    <div class="note">
+      <h3>Who can open the link?</h3>
+      <p>Straight after installing, phones on the same Wi-Fi as your computer can watch. For people elsewhere, the scoreboard needs a small online server. The <a href="https://github.com/Ajay200026/cricket-scorer-#readme">setup guide</a> explains how to add one.</p>
+      <p>The app scores one match at a time. It does not cover tournaments, points tables, the DLS rain rule, penalty runs, super overs or multi-day matches yet.</p>
+    </div>
   </section>
 
-  <section class="note">
-    <h2>Who can open the link?</h2>
-    <p>Straight after installing, phones on the same Wi-Fi as your computer can watch. For people elsewhere, the scoreboard needs a small online server. The <a href="https://github.com/Ajay200026/cricket-scorer-#readme">setup guide</a> explains how to add one.</p>
-    <p>The app scores one match at a time. It does not cover tournaments, points tables, the DLS rain rule, penalty runs, super overs or multi-day matches yet.</p>
+  <section class="last">
+    <div class="back" data-drift="-.2"></div>
+    <img class="cup" data-drift=".14" src="layers/trophy.webp" alt="" width="674" height="1000" loading="lazy">
+    <div class="copy">
+      <h2>Ready for the toss?</h2>
+      <p>Cricket Scorer is free.</p>
+      <div class="get">
+        <a class="btn main" data-os="win" href="https://github.com/Ajay200026/cricket-scorer-/releases/latest/download/CricketScorer-Windows-Setup.exe"><b><i>Download for </i>Windows</b><span>Installer, 64-bit</span></a>
+        <a class="btn" data-os="linux" href="https://github.com/Ajay200026/cricket-scorer-/releases/latest/download/CricketScorer-Linux.AppImage"><b><i>Download for </i>Linux</b><span>AppImage, 64-bit</span></a>
+      </div>
+      <p>There is also a <a href="https://github.com/Ajay200026/cricket-scorer-/releases/latest/download/CricketScorer-Linux.deb">.deb for Ubuntu and Debian</a> and a <a href="https://github.com/Ajay200026/cricket-scorer-/releases/latest/download/CricketScorer-Windows.zip">Windows zip</a> that needs no installing.</p>
+      <p class="onphone" hidden>The app runs on a computer. Open this page there to download it.</p>
+    </div>
   </section>
 </main>
-<footer><img src="logo.png" alt="" width="64" height="64"><p>Cricket Scorer is not connected with WhatsApp.</p><a href="https://github.com/Ajay200026/cricket-scorer-">Source code</a><a href="#top">Back to download</a></footer>
+<footer><img src="logo.png" alt="" width="56" height="56"><p>Cricket Scorer is not connected with WhatsApp.</p><a href="https://github.com/Ajay200026/cricket-scorer-">Source code</a><a href="#top">Back to top</a></footer>
 <script src="site.js"></script>
 </body>
 </html>
