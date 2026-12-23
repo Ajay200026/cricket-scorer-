@@ -1,0 +1,60 @@
+{
+  "name": "cricket-scorer",
+  "version": "0.2.0",
+  "description": "Cricket scoring for Windows and Linux with a live scoreboard to share on WhatsApp",
+  "author": "Cricket Scorer",
+  "private": true,
+  "homepage": "https://example.com/cricket-scorer",
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "desktop": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist:linux": "electron-builder --linux",
+    "dist:win": "electron-builder --win",
+    "build": "esbuild src/stage3d.js --bundle --format=esm --minify --legal-comments=eof --outfile=public/stage3d.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "meshoptimizer": "1.3.0",
+    "sharp": "0.35.6",
+    "three": "0.180.0"
+  },
+  "build": {
+    "publish": null,
+    "appId": "app.cricketscorer.desktop",
+    "productName": "Cricket Scorer",
+    "files": [
+      "desktop/**",
+      "server/**",
+      "public/**",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Sports",
+      "maintainer": "Cricket Scorer"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

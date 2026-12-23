@@ -1,2 +1,51 @@
-# cricket-scorer-
-Cricket scoring app for Windows and Linux with a live scoreboard to share on WhatsApp, 3D ball-by-ball replays, scorecards and charts.
+# Cricket Scorer
+
+The admin scores the match on a Windows or Linux computer. The WhatsApp group gets a link to a scoreboard that updates by itself after every ball.
+
+## Score a match
+1. Open the app and choose **New match**. Enter the teams, players, overs and toss.
+2. Choose the openers and press **Start innings**.
+3. Under **Share to WhatsApp group**, press **Send on WhatsApp**, choose your group and press Send.
+4. Score with the buttons or keys: `0`-`6` runs, `D` wide, `N` no-ball, `B` bye, `L` leg bye, `W` wicket, `U` undo.
+
+5. To show how a ball was bowled and hit, use **Describe this ball** before pressing the runs: pick the length and line, the shot, and tap the ground. Skip it and the scoreboard still shows the runs, but no ball path.
+
+After six legal balls the batters change ends automatically and the names swap on screen. Use **Correct** beside any ball to fix its runs or extras later.
+
+Only the admin's computer can change the score. People with the link can only watch.
+
+## Let the whole group watch (online server)
+Without a server, the link works only on phones using the same Wi-Fi as the scoring computer. For everyone else, run the server on any host that runs Node 20+ or Docker, has HTTPS and **keeps files between restarts**. It has no packages to install.
+
+    SCORER_PASSWORD=choose-a-long-password PUBLIC_URL=https://scores.example.com DATA_DIR=/data node server/server.js
+
+or `docker build -t cricket-scorer .` and `docker run -p 8080:8080 -v scores:/data -e SCORER_PASSWORD=... -e PUBLIC_URL=... cricket-scorer`.
+
+Then in the app open **Settings** and enter the server address and the scorer password. Run one copy of the server only. If it sits behind a proxy, turn off response buffering for `/api/`.
+
+## If the internet drops
+Keep scoring. Every ball is saved on the computer and sent when the connection returns.
+
+## Developers
+    npm install
+    npm run desktop      # run the desktop app
+    npm start            # run only the server and web scorer, http://localhost:3210
+    npm test
+    npm run dist:linux   # AppImage and deb
+    npm run dist:win     # Windows installer
+    node test/replay-real.js <folder>   # compare with real matches in Cricsheet JSON format
+
+`public/engine.js` holds all the cricket rules. A match is a list of events, and the score is recalculated from them.
+
+## Not supported yet
+Penalty runs, rain rule (DLS), super overs, multi-day matches, and correcting an old wicket without undoing back to it.
+
+Fonts: Barlow and Barlow Condensed, SIL Open Font License (`public/fonts/LICENSE.txt`).
+
+## 3D replay
+
+The scoreboard plays each ball with the models of the "Cricket 3D model kit" (`public/models`). It shows the drawn 2D version until they have loaded, and keeps it on phones that cannot show 3D or have data saver on.
+
+- `src/stage3d.js` is the replay. After changing it, run `npm run build` to renew `public/stage3d.js`.
+- `node tools/build-models.mjs <folder>` makes the small model files again from the kit's original `.glb` files.
+- Three.js is included under the MIT licence.

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a1219">
+<!--META-->
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="viewer">
+  <div id="score"><p class="card">Loading the scoreboard…</p></div>
+  <section id="stage" class="stage" aria-label="Last ball replay" hidden>
+    <div class="view"></div>
+    <div class="say"><div id="say"></div><button id="replay" type="button">Replay</button></div>
+  </section>
+  <div id="view"></div>
+  <p id="announce" class="small muted"></p>
+  <p id="sr" aria-live="polite" class="sr"></p>
+</main>
+<script src="/engine.js"></script>
+<script src="/stage.js"></script>
+<script src="/viewer.js"></script>
+</body>
+</html>
