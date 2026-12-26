@@ -83,8 +83,9 @@
   function digest(match) {
     const st = E.replay(match), main = st.innings.filter((i) => !i.sup);
     // nr, nb: runs and balls for net run rate. With a revised target the first side counts as having made one run less than it, in the same overs.
-    const cut = st.revised && main[1] && main[1].target !== main[0].runs + 1;
-    const inns = main.map((i, k) => ({ t: i.batting, r: i.runs, w: i.wickets, b: i.balls, out: i.closed === 'all out', ...(cut && !k ? { nr: main[1].target - 1, nb: main[1].limit } : { nr: i.runs, nb: i.closed === 'all out' ? i.limit : i.balls }) }));
+    // If rain ended the chase, it counts as having made the par score in the overs the second side faced.
+    const par = st.result && st.result.par != null ? st.result.par : null, cut = st.revised && main[1] && main[1].target !== main[0].runs + 1;
+    const inns = main.map((i, k) => ({ t: i.batting, r: i.runs, w: i.wickets, b: i.balls, out: i.closed === 'all out', ...(par !== null && !k ? { nr: par, nb: main[1].balls } : cut && !k ? { nr: main[1].target - 1, nb: main[1].limit } : { nr: i.runs, nb: i.closed === 'all out' ? i.limit : i.balls }) }));
     return { done: st.phase === 'done', overs: st.setup.overs, inns, winner: st.result ? st.result.winner : null, tie: !!(st.result && st.result.tie), text: E.statusLine(st) };
   }
 

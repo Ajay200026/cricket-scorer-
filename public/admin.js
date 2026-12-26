@@ -17,6 +17,25 @@
   const loadCup = (id) => read(`cs.t.${id}`, null);
   const random = (n, chars) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => chars[b % chars.length]).join('');
 
+  /* Teams are remembered when a match or tournament is made, so they are typed only once. */
+  function savedTeams() {
+    let list = read('cs.teams', null);
+    if (!list) { // first time: take them from what is already on this computer
+      list = [];
+      for (const t of [...cupIds().map(loadCup).filter(Boolean).flatMap((c) => c.cup.teams), ...ids().map(loadMatch).filter(Boolean).flatMap((d) => d.match.setup.teams)]) if (!list.some((x) => x.name.toLowerCase() === t.name.toLowerCase())) list.push(t);
+      write('cs.teams', list);
+    }
+    return list;
+  }
+  const keepTeams = (teams) => { try { const names = teams.map((t) => t.name.toLowerCase()); write('cs.teams', [...teams.map(({ name, color, players }) => ({ name, color, players })), ...savedTeams().filter((t) => !names.includes(t.name.toLowerCase()))].slice(0, 100)); } catch { /* full: the match itself matters more */ } };
+  function teamPicker(i, use) {
+    const list = savedTeams().slice().sort((a, b) => a.name.localeCompare(b.name));
+    if (!list.length) return null;
+    const s = select([['', 'Choose…'], ...list.map((t, k) => [k, `${t.name} (${t.players.length} players)`])], '');
+    s.addEventListener('change', () => { if (s.value !== '') use(list[+s.value]); });
+    return el('label', {}, `Team ${i + 1}: use a saved team`, s);
+  }
+
   let doc = null;        // the open match: { id, key, rev, match, synced, syncedTo, cup: id of its tournament }
   let cup = null;        // the open tournament: { id, key, rev, cup, synced, syncedTo }
   let armed = null;      // extra chosen for the next ball
@@ -154,9 +173,25 @@
       el('button', { on: { click: () => open(id) } }, st.phase === 'done' ? 'View' : 'Continue'),
       el('button', { 'aria-label': `Remove ${st.setup.teams.map((t) => t.name).join(' vs ')}`, on: { click: () => openDialog('Remove this match?', el('p', {}, 'It is removed from this computer and can no longer be scored here. A scoreboard already online stays online.'), 'Remove match', () => { write('cs.index', ids().filter((x) => x !== id)); localStorage.removeItem(`cs.m.${id}`); home(); }, true) } }, 'Remove'));
     });
-    app.replaceChildren(...[el('div', { class: 'row' }, el('button', { class: 'primary', on: { click: setupScreen } }, 'New match'), el('button', { class: 'primary', on: { click: () => cupUi.setup() } }, 'New tournament'), ids().length > 0 && el('button', { on: { click: records } }, 'Player records'), el('button', { on: { click: restore } }, 'Open backup file')),
+    app.replaceChildren(...[el('div', { class: 'row' }, el('button', { class: 'primary', on: { click: setupScreen } }, 'New match'), el('button', { class: 'primary', on: { click: () => cupUi.setup() } }, 'New tournament'), ids().length > 0 && el('button', { on: { click: records } }, 'Player records'), savedTeams().length > 0 && el('button', { on: { click: teamsScreen } }, 'Saved teams'), el('button', { on: { click: restore } }, 'Open backup file')),
       cupItems.length > 0 && el('section', { class: 'card' }, el('h2', {}, 'Your tournaments'), el('ul', { class: 'matches' }, cupItems)),
       el('section', { class: 'card' }, el('h2', {}, cupItems.length ? 'Other matches' : 'Your matches'), items.length ? el('ul', { class: 'matches' }, items) : el('p', { class: 'muted' }, cupItems.length ? 'Matches outside a tournament appear here.' : 'No matches yet. Choose New match for one game, or New tournament for fixtures and a points table.'))].filter(Boolean));
+  }
+
+  function teamsScreen() {
+    doc = null; cup = null; setSync('', '');
+    const list = savedTeams().slice().sort((a, b) => a.name.localeCompare(b.name));
+    app.replaceChildren(el('button', { class: 'back', on: { click: home } }, 'Back to all matches'), el('section', { class: 'card' }, el('h2', {}, 'Saved teams'), el('p', { class: 'muted' }, 'Teams are saved when you create a match or tournament. Choose them from the list next time.'),
+      el('ul', { class: 'matches' }, list.map((t) => el('li', {}, el('div', {}, el('strong', {}, el('i', { class: 'dot', style: { background: E.COLORS[t.color] } }), t.name), el('div', { class: 'small muted' }, t.players.join(', '))),
+        el('button', { 'aria-label': `Edit ${t.name}`, on: { click: () => editTeam(t) } }, 'Edit'),
+        el('button', { 'aria-label': `Remove ${t.name}`, on: { click: () => openDialog(`Remove ${t.name}?`, el('p', {}, 'It is removed from this list only. Matches already made keep the team.'), 'Remove team', () => { write('cs.teams', savedTeams().filter((x) => x.name !== t.name)); teamsScreen(); }, true) } }, 'Remove'))))));
+  }
+  function editTeam(t) {
+    const name = el('input', { maxlength: 40, required: true, value: t.name }), box = el('textarea', { spellcheck: 'false' }); box.value = t.players.join('\n'); let color = t.color;
+    openDialog(`Edit ${t.name}`, el('div', { class: 'stack' }, el('label', {}, 'Team name', name), swatches('Team colour', () => color, (k) => { color = k; }), el('label', {}, 'Players ', el('span', { class: 'muted' }, '(one on each line, 2 to 15)'), box), el('p', { class: 'muted small' }, 'Used for new matches. Matches already made do not change.')), 'Save team', () => {
+      let next; try { next = E.checkTeam({ name: name.value, color, players: box.value.split('\n').map((s) => s.trim()).filter(Boolean) }, 0); } catch (err) { if (!(err instanceof E.ScoringError)) throw err; return err.message; }
+      write('cs.teams', savedTeams().filter((x) => x.name !== t.name)); keepTeams([next]); teamsScreen(); return '';
+    });
   }
 
   /* Every player in every match on this computer */
@@ -218,42 +253,60 @@
     const paint = () => box.replaceChildren(...Object.entries(E.COLORS).map(([k, c]) => el('button', { type: 'button', style: { '--c': c }, 'aria-label': k, title: k, 'aria-pressed': String(get() === k), on: { click: () => { set(k); paint(); } } })));
     paint(); return box;
   };
+  // Choosing a match type fills in the overs; typing other overs changes the type back.
+  function formatPicker(kind, overs, max, tell) {
+    kind.addEventListener('change', () => {
+      const x = E.FORMATS.find(([k]) => k === kind.value), two = kind.value === 'test';
+      overs.min = two ? 0 : 1; overs.max = two ? 200 : 100;
+      if (x) { overs.value = x[2]; max.value = x[3]; } else if (two) { overs.value = 0; max.value = 0; } else { if (Number(overs.value) < 1 || Number(overs.value) > 100) { overs.value = 20; max.value = 4; } overs.focus(); }
+      if (tell) tell(two);
+    });
+    overs.addEventListener('input', () => {
+      if (kind.value === 'test') return;
+      max.value = Math.ceil((Number(overs.value) || 0) / 5); const x = E.FORMATS.find((q) => q[2] === Number(overs.value)); kind.value = x ? x[0] : 'own';
+    });
+  }
   function setupScreen() {
     doc = null; cup = null; setSync('', '');
     const f = {
-      title: el('input', { maxlength: 80 }), venue: el('input', { maxlength: 80 }),
+      umpires: el('input', { maxlength: 100 }), title: el('input', { maxlength: 80 }), venue: el('input', { maxlength: 80 }),
       n: [el('input', { maxlength: 40, required: true }), el('input', { maxlength: 40, required: true })],
       p: [el('textarea', { spellcheck: 'false' }), el('textarea', { spellcheck: 'false' })],
+      kind: select([...E.FORMATS.map(([k, t]) => [k, t]), ['own', 'Other number of overs'], ['test', 'Test match (two innings each)']], 'T20'), days: select([1, 2, 3, 4, 5].map((d) => [d, `${d} day${d > 1 ? 's' : ''}`]), 5),
       overs: el('input', { type: 'number', min: 1, max: 100, value: 20, required: true }), max: el('input', { type: 'number', min: 0, max: 100, value: 4, required: true }),
       color: ['blue', 'red'],
       toss: select([[0, 'Team 1'], [1, 'Team 2']]), dec: select([['bat', 'Bat'], ['bowl', 'Bowl']]),
     };
     const names = () => f.n.forEach((x, i) => { f.toss.options[i].textContent = x.value.trim() || `Team ${i + 1}`; });
     f.n.forEach((x) => x.addEventListener('input', names));
-    f.overs.addEventListener('input', () => { f.max.value = Math.ceil((Number(f.overs.value) || 0) / 5); });
+    const oversName = el('span', {}, 'Overs a side'), daysBox = el('label', { hidden: true }, 'Days', f.days);
+    formatPicker(f.kind, f.overs, f.max, (two) => { oversName.textContent = two ? 'Most overs for each innings' : 'Overs a side'; daysBox.hidden = !two; twoNote.hidden = !two; });
+    const twoNote = el('p', { class: 'muted small', hidden: true }, 'Each side bats twice. You can declare an innings, ask for the follow-on, mark lunch, tea and stumps, and finish as a draw. Leave the overs at 0 for no limit. For a one-day match with two innings each, choose 1 day and set the overs.');
     const err = el('p', { class: 'error', role: 'alert' });
-    const team = (i) => el('section', { class: 'card stack' }, el('label', {}, `Team ${i + 1} name`, f.n[i]), swatches(`Team ${i + 1} colour`, () => f.color[i], (k) => { f.color[i] = k; }),
+    const paints = [];
+    const color = (i) => { const box = el('div', {}); (paints[i] = () => box.replaceChildren(swatches(`Team ${i + 1} colour`, () => f.color[i], (k) => { f.color[i] = k; })))(); return box; };
+    const team = (i) => el('section', { class: 'card stack' }, teamPicker(i, (t) => { f.n[i].value = t.name; f.p[i].value = t.players.join('\n'); f.color[i] = t.color; paints[i](); names(); }), el('label', {}, `Team ${i + 1} name`, f.n[i]), color(i),
       el('label', {}, 'Players ', el('span', { class: 'muted' }, '(one on each line, 2 to 15)'), f.p[i]),
       el('button', { type: 'button', on: { click: () => { f.p[i].value = Array.from({ length: 11 }, (_, k) => `Player ${k + 1}`).join('\n'); } } }, 'Use Player 1 to Player 11'));
     const submit = (ev) => {
       ev.preventDefault();
       const winner = Number(f.toss.value), decision = f.dec.value;
       const setup = {
-        title: f.title.value, venue: f.venue.value, overs: Number(f.overs.value), maxPerBowler: Number(f.max.value),
+        title: f.title.value, venue: f.venue.value, umpires: f.umpires.value, ...(f.kind.value === 'test' ? { format: 'test', days: Number(f.days.value) } : {}), overs: Number(f.overs.value), maxPerBowler: Number(f.max.value),
         teams: f.n.map((x, i) => ({ name: x.value, color: f.color[i], players: f.p[i].value.split('\n').map((s) => s.trim()).filter(Boolean) })),
         toss: { winner, decision }, battingFirst: decision === 'bat' ? winner : 1 - winner,
       };
       try {
         const clean = E.checkSetup(setup);
         const d = fresh({ match: { setup: clean, events: [] } });
-        store(d); open(d.id);
+        keepTeams(clean.teams); store(d); open(d.id);
       } catch (e2) { if (!(e2 instanceof E.ScoringError)) throw e2; err.textContent = e2.message; }
     };
     app.replaceChildren(el('form', { on: { submit } }, el('h2', {}, 'New match'),
       el('div', { class: 'grid2' }, team(0), team(1)),
-      el('section', { class: 'card stack' },
-        el('div', { class: 'grid4' }, el('label', {}, 'Overs a side', f.overs), el('label', {}, 'Most overs per bowler ', f.max, el('span', { class: 'muted small' }, '0 for no limit')), el('label', {}, 'Toss won by', f.toss), el('label', {}, 'Chose to', f.dec)),
-        el('div', { class: 'grid2' }, el('label', {}, 'Match title ', el('span', { class: 'muted' }, '(optional)'), f.title), el('label', {}, 'Ground ', el('span', { class: 'muted' }, '(optional)'), f.venue))),
+      el('section', { class: 'card stack' }, el('div', { class: 'grid2' }, el('label', {}, 'Match type', f.kind), daysBox), twoNote,
+        el('div', { class: 'grid4' }, el('label', {}, oversName, f.overs), el('label', {}, 'Most overs per bowler ', f.max, el('span', { class: 'muted small' }, '0 for no limit')), el('label', {}, 'Toss won by', f.toss), el('label', {}, 'Chose to', f.dec)),
+        el('div', { class: 'grid2' }, el('label', {}, 'Match title ', el('span', { class: 'muted' }, '(optional)'), f.title), el('label', {}, 'Ground ', el('span', { class: 'muted' }, '(optional)'), f.venue)), el('label', {}, 'Umpires ', el('span', { class: 'muted' }, '(optional)'), f.umpires)),
       err, el('div', { class: 'row' }, el('button', { class: 'primary', type: 'submit' }, 'Create match'), el('button', { type: 'button', on: { click: home } }, 'Cancel'))));
     f.n[0].focus();
   }
@@ -283,11 +336,12 @@
     const x = st.next, bat = x.batting, bp = players(st, bat).filter(([i]) => x.batters.includes(i)), fp = players(st, 1 - bat).filter(([i]) => x.bowlers.includes(i));
     const s = select(bp, bp[0][0]), n = select(bp, (bp[1] || bp[0])[0]), b = select(fp, fp[fp.length - 1][0]);
     return el('form', { class: 'card stack', on: { submit: (ev) => { ev.preventDefault(); add({ t: 'openers', striker: +s.value, nonStriker: +n.value, bowler: +b.value }); } } },
-      el('h2', {}, `${x.sup ? 'Super over' : x.second ? 'Second innings' : 'First innings'}: ${st.setup.teams[bat].name} to bat`),
+      el('h2', {}, `${x.sup ? 'Super over' : (E.isTest(st) ? x.no === 2 : x.second) ? 'Second innings' : 'First innings'}: ${st.setup.teams[bat].name} to bat`),
+      x.followOn > 0 && el('div', { class: 'note' }, el('p', {}, `${st.setup.teams[bat].name} lead by ${x.followOn}, so they can make ${st.setup.teams[1 - bat].name} bat again now (follow-on).`), el('button', { type: 'button', on: { click: () => add({ t: 'followon' }) } }, 'Enforce the follow-on')),
       x.sup > 0 && el('p', { class: 'muted small' }, 'One over each. Two wickets end the innings.'),
       el('div', { class: 'grid2' }, el('label', {}, 'On strike', s), el('label', {}, 'Other batter', n), el('label', {}, 'Opening bowler', b)),
       el('p', { class: 'error', role: 'alert' }, error),
-      el('div', { class: 'row' }, el('button', { class: 'primary', type: 'submit' }, 'Start innings'), doc.match.events.length > 0 && el('button', { type: 'button', on: { click: undo } }, 'Undo last entry'), !x.sup && doc.match.events.length > 0 && el('button', { type: 'button', on: { click: () => rainDialog(st) } }, 'Rain: fewer overs')));
+      el('div', { class: 'row' }, el('button', { class: 'primary', type: 'submit' }, 'Start innings'), doc.match.events.length > 0 && el('button', { type: 'button', on: { click: undo } }, 'Undo last entry'), ...tools(st)));
   }
 
   const EXTRA = { wide: ['Wide', 'd'], noball: ['No-ball', 'n'], bye: ['Bye', 'b'], legbye: ['Leg bye', 'l'] };
@@ -307,9 +361,8 @@
         el('button', { on: { click: () => add({ t: 'swap' }) } }, 'Swap strike'),
         el('button', { on: { click: () => bowlerDialog(st, inn) } }, 'Change bowler'),
         el('button', { on: { click: () => retireDialog(st, inn) } }, 'Batter retires'),
-        !inn.sup && el('button', { on: { click: () => rainDialog(st) } }, 'Rain: fewer overs'),
         !inn.sup && el('button', { on: { click: () => penaltyDialog(st, inn) } }, 'Penalty runs'),
-        el('button', { on: { click: () => endDialog(st) } }, 'End early')));
+        ...tools(st)));
   }
 
   function tellPanel(st, inn) {
@@ -394,21 +447,74 @@
     const why = select([['hurt', 'Injured or ill (can bat again)'], ['out', 'Retired out']]);
     openDialog('Batter retires', el('div', { class: 'grid2' }, el('label', {}, 'Batter', who), el('label', {}, 'Reason', why)), 'Retire batter', () => (add({ t: 'retire', id: +who.value, hurt: why.value === 'hurt' }) ? '' : takeError()));
   }
+  /* Buttons that are useful at any point of the match, not only between balls */
+  function tools(st) {
+    const test = E.isTest(st), sup = st.innings.some((i) => i.sup) || (st.next && st.next.sup), b = (t, f) => el('button', { type: 'button', on: { click: () => f(st) } }, t);
+    return [!sup && doc.match.events.length > 0 && b('Break', breakDialog), !sup && !test && b('Rain: fewer overs', rainDialog), b(test && st.phase === 'live' && st.innings.length < 4 ? 'Declare or end' : 'End early', endDialog)];
+  }
+  function breakDialog(st) {
+    const kind = select(Object.entries(E.BREAKS).filter(([k]) => k !== 'stumps' || E.isTest(st)), st.pause);
+    openDialog('Break in play', el('div', { class: 'stack' }, el('label', {}, 'Reason', kind), el('p', { class: 'muted small' }, 'The scoreboard shows this until you score again.')), 'Show the break', () => (add({ t: 'break', kind: kind.value }) ? '' : takeError()));
+  }
+  const g50s = () => select([[200, 'Local, club or youth'], [245, 'First-class or higher']], 200);
+  // The position after an event that has not been saved, or the reason it is not allowed
+  function tryOut(e) {
+    try { return { st: E.replay({ setup: doc.match.setup, events: [...doc.match.events, e] }) }; } catch (err) { if (!(err instanceof E.ScoringError)) throw err; return { error: err.message }; }
+  }
   function rainDialog(st) {
-    const first = st.innings[0], chasing = st.innings.length === 2 || (st.innings.length === 1 && st.need === 'openers');
+    const first = st.innings[0], chasing = st.innings.length === 2 || (st.innings.length === 1 && st.need === 'openers'), side = st.setup.teams[st.next ? st.next.batting : st.innings[st.innings.length - 1].batting].name;
     const now = (st.next || st.innings[st.innings.length - 1]).limit / 6, one = (max, value) => el('input', { type: 'number', min: 1, max, value, required: true });
-    const overs = one(st.setup.overs, now), rate = () => Math.floor((first.runs * Number(overs.value || 0)) / (first.limit / 6)) + 1, target = chasing ? one(2000, rate()) : null;
-    if (chasing) overs.addEventListener('input', () => { target.value = rate(); });
-    openDialog('Rain: fewer overs', el('div', { class: 'stack' }, el('div', { class: 'grid2' }, el('label', {}, `Overs for ${st.setup.teams[st.next ? st.next.batting : st.innings[st.innings.length - 1].batting].name}`, overs), chasing && el('label', {}, 'New target to win', target)),
-      el('p', { class: 'muted small' }, chasing ? 'The target shown uses the first side\'s run rate. If your match uses DLS, type the target from the umpire or an official DLS calculator.' : 'The side batting second gets the same number of overs.')), 'Change overs', () => (add({ t: 'revise', overs: Number(overs.value), ...(chasing ? { target: Number(target.value) } : {}) }) ? '' : takeError()));
+    const overs = one(st.setup.overs, now), g50 = g50s(), how = select([...(st.setup.overs <= 50 ? [['dls', 'Duckworth-Lewis (D/L)']] : []), ...(chasing ? [['type', 'Type the target from the umpire'], ['rate', "First side's run rate"]] : [['none', 'Same overs for both sides, no D/L']])]);
+    const target = one(2000, 1), says = el('p', { class: 'note', role: 'status' }), boxT = el('label', {}, 'New target to win', target), boxG = el('label', {}, 'Level of the match', g50);
+    const event = () => ({ t: 'revise', overs: Number(overs.value), ...(how.value === 'dls' ? { dls: true, g50: Number(g50.value) } : chasing ? { target: Number(target.value) } : {}) });
+    const paint = () => {
+      const dls = how.value === 'dls'; boxT.hidden = dls || !chasing; boxG.hidden = !dls; target.readOnly = how.value === 'rate';
+      if (chasing && how.value === 'rate') target.value = Math.floor((first.runs * Number(overs.value || 0)) / (first.limit / 6)) + 1;
+      const t = tryOut(event()), x = t.st && (t.st.next || t.st.innings[t.st.innings.length - 1]);
+      says.textContent = t.error ? t.error : !chasing ? (dls ? 'The target is worked out when this innings ends.' : 'The side batting second gets the same number of overs.') : t.st.result ? `This ends the match: ${t.st.result.text}` : `${side} will need ${x.target} to win from ${x.limit / 6} overs.`;
+    };
+    [overs, how, g50, target].forEach((x) => x.addEventListener('input', paint));
+    openDialog('Rain: fewer overs', el('div', { class: 'stack' }, el('div', { class: 'grid2' }, el('label', {}, `Total overs for ${side}`, overs), el('label', {}, 'Work out the target with', how), boxT, boxG), says,
+      el('p', { class: 'muted small' }, 'D/L uses the published Standard Edition table, which umpires use when the official computer program is not available. That program can give a slightly different target. If your match has an official target, choose to type it.')), 'Change overs', () => (add(event()) ? '' : takeError()));
+    paint();
   }
   function penaltyDialog(st, inn) {
     const to = select([['bat', `${st.setup.teams[inn.batting].name} (batting)`], ['field', `${st.setup.teams[inn.bowling].name} (fielding)`]]);
     openDialog('Penalty runs', el('div', { class: 'stack' }, el('label', {}, 'Give 5 runs to', to), el('p', { class: 'muted small' }, 'Use this only when the umpire signals 5 penalty runs. Runs for the fielding side count in its own innings.')), 'Add 5 runs', () => (add({ t: 'penalty', to: to.value }) ? '' : takeError()));
   }
+  function noteDialog(st) {
+    const b = window.Board.lastBall(st).ball, text = el('input', { maxlength: 160, required: true, value: b.comment || '' });
+    openDialog(`Comment on ball ${b.at}`, el('div', { class: 'stack' }, el('label', {}, 'What happened?', text), el('p', { class: 'muted small' }, 'Everyone sees this in the ball-by-ball report.')), 'Save comment', () => (add({ t: 'note', text: text.value }) ? '' : takeError()));
+  }
+  function bestDialog(st) {
+    const list = Stats.match(st).filter((p) => p.bat || p.bowl || p.ct + p.st + p.ro).sort((a, b) => b.pts - a.pts), now = Stats.best(st);
+    const s = select(list.map((p) => [`${p.team}|${p.id}`, `${p.name}, ${p.side} (${Stats.did(p) || 'no figures'})`]), now && `${now.team}|${now.id}`);
+    openDialog('Best player of the match', el('label', {}, 'Player', s), 'Save best player', () => { const [team, id] = s.value.split('|').map(Number); return add({ t: 'best', team, id }) ? '' : takeError(); });
+  }
+  function screens() {
+    const live = doc.syncedTo === serverUrl(), url = `${serverUrl()}/m/${doc.id}`, copy = el('button', { disabled: !live, on: { click: async () => { copy.textContent = (await copyText(`${url}/overlay`)) ? 'Copied' : 'Copy failed'; setTimeout(() => { copy.textContent = 'Copy stream link'; }, 1500); } } }, 'Copy stream link');
+    return el('section', { class: 'card' }, el('h2', {}, 'Big screen and live stream'), el('p', { class: 'small muted' }, 'Show the score on a TV or projector. For a live video, add the stream link in OBS as a Browser source, 1920 by 1080. It puts the score at the bottom of your video.'),
+      el('div', { class: 'row' }, el('button', { disabled: !live, on: { click: () => window.open(`${url}/tv`, '_blank', 'noopener') } }, 'Open big screen'), copy));
+  }
   function endDialog(st) {
-    const what = select([['close', st.innings.length % 2 === 1 ? 'End this innings and start the next' : 'End this innings and decide the result'], ['abandon', st.innings.some((i) => i.sup) ? 'Stop the super over (match stays tied)' : 'Abandon the match (no result)']]);
-    openDialog('End early', el('label', {}, 'What do you want to do?', what), 'End now', () => (add({ t: what.value }) ? '' : takeError()), true);
+    const test = E.isTest(st), n = st.innings.length, live = st.phase === 'live', sup = st.innings.some((i) => i.sup) || (st.next && st.next.sup), dl = st.setup.overs <= 50 && !sup;
+    const what = select([
+      ...(live && !(test && n === 4) ? [['close', test ? 'Declare this innings' : n % 2 === 1 ? 'End this innings and start the next' : 'End this innings and decide the result']] : []),
+      ...(!test && live && n === 1 && dl ? [['rain', 'Rain: this side cannot bat on (D/L sets the target)']] : []),
+      ...(!test && live && n === 2 && dl ? [['stop', 'Rain: stop the match now and use the D/L par score']] : []),
+      ...(test ? [['draw', 'End the match as a draw']] : []),
+      ['abandon', sup ? 'Stop the super over (match stays tied)' : 'Abandon the match (no result)'],
+    ]);
+    const g50 = g50s(), boxG = el('label', {}, 'Level of the match', g50), says = el('p', { class: 'note', role: 'status' });
+    const event = () => (what.value === 'rain' ? { t: 'close', rain: true, g50: Number(g50.value) } : { t: what.value });
+    const paint = () => {
+      const k = what.value, t = tryOut(event()); boxG.hidden = k !== 'rain';
+      says.textContent = t.error ? t.error : t.st.result ? `Result: ${t.st.result.text}.${k === 'stop' ? ` The par score is ${t.st.result.par}. Most rules need at least 5 overs in the second innings of a T20, or 20 overs of a 50-over match. If fewer were bowled, abandon the match.` : ''}`
+        : k === 'rain' ? `${st.setup.teams[t.st.next.batting].name} will need ${t.st.next.target} to win from ${t.st.next.limit / 6} overs. If they get fewer overs, change that next with "Rain: fewer overs".` : E.statusLine(t.st);
+    };
+    [what, g50].forEach((x) => x.addEventListener('input', paint));
+    openDialog(test && live ? 'Declare or end' : 'End early', el('div', { class: 'stack' }, el('label', {}, 'What do you want to do?', what), boxG, says), 'End now', () => (add(event()) ? '' : takeError()), true);
+    paint();
   }
 
   /* ---- WhatsApp ---- */
@@ -422,17 +528,18 @@
   }
   function whatsapp(st) {
     const inn = st.innings[st.innings.length - 1];
-    const live = doc.syncedTo === serverUrl();
-    const suggested = st.phase === 'done' ? 'result' : !inn ? 'start' : inn.overs.length && inn.overs[inn.overs.length - 1].balls.slice(-1)[0].wicket ? 'wicket' : inn.overs.length ? 'over' : 'start';
+    const live = doc.syncedTo === serverUrl(), lb = window.Board.lastBall(st), big = lb ? Stats.milestones(st).filter((m) => m.b === lb.ball).map((m) => m.text) : [], man = Stats.best(st);
+    const suggested = st.phase === 'done' ? 'result' : big.length ? 'big' : !inn ? 'start' : inn.overs.length && inn.overs[inn.overs.length - 1].balls.slice(-1)[0].wicket ? 'wicket' : inn.overs.length ? 'over' : 'start';
     const type = msgType || suggested;
-    const text = E.message(st, type, link()) + (cup && type === 'result' ? `\nPoints table: ${cupLink(cup.id)}` : '');
-    const types = [['start', 'Match started'], ['over', 'Score'], ['wicket', 'Wicket'], ['result', 'Result']];
-    const usable = { start: true, over: !!inn, wicket: !!(inn && inn.fow.length), result: st.phase === 'done' };
+    const head = big.length && type === 'big' ? `🎉 *${big.join('. ').replace(/[*_~`]/g, '')}*\n${E.message(st, 'over', link()).split('\n').slice(1).join('\n')}` : E.message(st, type, link());
+    const text = head + (man && type === 'result' ? `\nBest player: ${man.name.replace(/[*_~`]/g, '')}${Stats.did(man) ? `, ${Stats.did(man)}` : ''}` : '') + (cup && type === 'result' ? `\nPoints table: ${cupLink(cup.id)}` : '');
+    const types = [['start', 'Match started'], ['over', 'Score'], ['wicket', 'Wicket'], ['big', 'Milestone'], ['result', 'Result']];
+    const usable = { start: true, over: !!inn, wicket: !!(inn && inn.fow.length), big: big.length > 0, result: st.phase === 'done' };
     return el('section', { class: 'card' }, el('h2', {}, 'Share to WhatsApp group'),
       reach(live, 'scoreboard'),
       el('div', { class: 'row', role: 'group', 'aria-label': 'Message type' }, types.map(([k, t]) => el('button', { 'aria-pressed': String(type === k), disabled: !usable[k], on: { click: () => { msgType = k; render(); } } }, t))),
       el('pre', { class: 'msg' }, text),
-      sendRow(text, live, link(), 'Open scoreboard'),
+      sendRow(text, live, link(), 'Open scoreboard'), inn && window.Board.picture(() => window.Picture.match(st), 'score'),
       el('p', { class: 'small muted' }, 'WhatsApp opens with this message ready. Choose your group and press Send.'));
   }
   async function copyText(t) {
@@ -447,19 +554,19 @@
     const st = E.replay(doc.match);
     const inn = st.innings[st.innings.length - 1];
     let panel;
-    if (st.phase === 'done') panel = el('section', { class: 'card' }, el('h2', {}, st.result.text), el('p', { class: 'muted' }, 'Share the result with your group. If the last entry was wrong, undo it.'), el('div', { class: 'row' }, st.result.tie && st.result.winner === null && el('button', { class: 'primary', on: { click: () => add({ t: 'superover' }) } }, st.innings.length > 2 ? 'Play another super over' : 'Play a super over'), el('button', { on: { click: undo } }, 'Undo last entry')));
+    if (st.phase === 'done') panel = el('section', { class: 'card' }, el('h2', {}, st.result.text), el('p', { class: 'muted' }, 'Share the result with your group. If the last entry was wrong, undo it.'), el('div', { class: 'row' }, st.result.tie && st.result.winner === null && !E.isTest(st) && el('button', { class: 'primary', on: { click: () => add({ t: 'superover' }) } }, st.innings.length > 2 ? 'Play another super over' : 'Play a super over'), Stats.best(st) && el('button', { on: { click: () => bestDialog(st) } }, 'Change best player'), el('button', { on: { click: undo } }, 'Undo last entry')));
     else if (st.need === 'openers') panel = openersPanel(st);
-    else if (st.need === 'batter') panel = picker('Who is the next batter?', batters(st, inn), (id) => add({ t: 'batter', id }), `They will be ${inn.strike === null ? 'on strike' : "at the bowler's end"}.`);
-    else if (st.need === 'bowler') panel = picker('Who bowls the next over?', bowlers(st, inn), (id) => add({ t: 'bowler', id }), null, el('button', { on: { click: () => rainDialog(st) } }, 'Rain: fewer overs'));
+    else if (st.need === 'batter') panel = picker('Who is the next batter?', batters(st, inn), (id) => add({ t: 'batter', id }), `They will be ${inn.strike === null ? 'on strike' : "at the bowler's end"}.`, tools(st));
+    else if (st.need === 'bowler') panel = picker('Who bowls the next over?', bowlers(st, inn), (id) => add({ t: 'bowler', id }), null, tools(st));
     else panel = padPanel(st, inn);
     const back = cup && el('button', { class: 'back', on: { click: () => openCup(cup.id) } }, `Back to ${cup.cup.name}`);
     app.replaceChildren(...[back].filter(Boolean), el('div', { class: 'scoring' },
-      el('div', {}, board(st), best(st), swapNote(st), crease(st), panel, st.need === 'ball' && tellPanel(st, inn), inn && report(st, inn, correctBall, 3)),
-      el('div', {}, whatsapp(st), ...st.innings.slice().reverse().map((i) => card(st, i)), el('section', { class: 'card' }, el('h2', {}, 'Match tools'), el('div', { class: 'row' }, el('button', { on: { click: namesDialog } }, 'Edit player names')), el('h3', {}, 'Backup'), el('p', { class: 'small muted' }, 'Saves the whole match, including permission to keep scoring it. Do not share this file in the group.'), el('div', { class: 'row' }, el('button', { on: { click: backup } }, 'Save backup file'))))));
+      el('div', {}, board(st), best(st), swapNote(st), crease(st), panel, st.need === 'ball' && tellPanel(st, inn), window.Board.lastBall(st) && el('div', { class: 'row' }, el('button', { on: { click: () => noteDialog(st) } }, 'Comment on the last ball')), inn && report(st, inn, correctBall, 3)),
+      el('div', {}, whatsapp(st), screens(), ...st.innings.slice().reverse().map((i) => card(st, i)), el('section', { class: 'card' }, el('h2', {}, 'Match tools'), el('div', { class: 'row' }, el('button', { on: { click: namesDialog } }, 'Edit player names')), el('h3', {}, 'Backup'), el('p', { class: 'small muted' }, 'Saves the whole match, including permission to keep scoring it. Do not share this file in the group.'), el('div', { class: 'row' }, el('button', { on: { click: backup } }, 'Save backup file'))))));
   }
 
   document.addEventListener('keydown', (ev) => {
-    if (!doc || dlg.open || ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
+    if (!doc || document.querySelector('dialog[open]') || ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
     const st = E.replay(doc.match), k = ev.key.toLowerCase();
     if (k === 'u') { ev.preventDefault(); return undo(); }
     if (st.need !== 'ball') return;
@@ -484,7 +591,7 @@
     });
   }
   const cupUi = window.CupAdmin({
-    app, openDialog, closeDialog: () => dlg.close(), select, swatches, loadMatch, dropMatch, home, openCup, openMatch: open, backupCup, serverUrl, cupLink, reach, sendRow,
+    formatPicker, keepTeams, teamPicker, app, openDialog, closeDialog: () => dlg.close(), select, swatches, loadMatch, dropMatch, home, openCup, openMatch: open, backupCup, serverUrl, cupLink, reach, sendRow,
     newMatch: (setup, id) => { const d = fresh({ cup: id, match: { setup, events: [] } }); store(d); return d; },
     newCup: (c) => { const d = fresh({ cup: c }); storeCup(d); return d; },
     saveCup: (d) => { try { write(`cs.t.${d.id}`, d); } catch { return false; } sync(); return true; },

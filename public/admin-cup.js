@@ -36,14 +36,14 @@
     function setup() {
       const num = (v, min, max) => el('input', { type: 'number', min, max, value: v, required: true });
       const f = { name: el('input', { maxlength: 60, required: true }), overs: num(20, 1, 100), max: num(4, 0, 100), win: num(2, 1, 20), draw: num(1, 0, 20), finals: select([[4, 'Top 4: semi-finals and final'], [2, 'Top 2: final only'], [0, 'No finals: top of the table wins']], 4) };
-      f.overs.addEventListener('input', () => { f.max.value = Math.ceil((Number(f.overs.value) || 0) / 5); });
+      const kind = select([...E.FORMATS.map(([k, t]) => [k, t]), ['own', 'Other number of overs']], 'T20'); ctx.formatPicker(kind, f.overs, f.max);
       const colors = Object.keys(E.COLORS), teams = [], list = el('div', { class: 'grid2 teams' }), count = el('p', { class: 'muted' }), err = el('p', { class: 'error', role: 'alert' });
       const addTeam = (focus) => {
         const t = { name: el('input', { maxlength: 40, required: true }), players: el('textarea', { spellcheck: 'false', class: 'short' }), color: colors[teams.length % colors.length] };
         teams.push(t); draw(); if (focus) t.name.focus();
       };
       function draw() {
-        list.replaceChildren(...teams.map((t, i) => el('section', { class: 'card stack' }, el('label', {}, `Team ${i + 1} name`, t.name), swatches(`Team ${i + 1} colour`, () => t.color, (k) => { t.color = k; }),
+        list.replaceChildren(...teams.map((t, i) => el('section', { class: 'card stack' }, ctx.teamPicker(i, (s) => { t.name.value = s.name; t.players.value = s.players.join('\n'); t.color = s.color; draw(); }), el('label', {}, `Team ${i + 1} name`, t.name), swatches(`Team ${i + 1} colour`, () => t.color, (k) => { t.color = k; }),
           el('label', {}, 'Players ', el('span', { class: 'muted' }, '(one on each line, 2 to 15)'), t.players),
           el('div', { class: 'row' }, el('button', { type: 'button', on: { click: () => { t.players.value = eleven(); } } }, 'Use Player 1 to Player 11'), teams.length > 2 && el('button', { type: 'button', 'aria-label': `Remove team ${i + 1}`, on: { click: () => { teams.splice(i, 1); draw(); } } }, 'Remove')))));
         tell();
@@ -55,13 +55,13 @@
         ev.preventDefault();
         try {
           const cup = C.create({ name: f.name.value, overs: Number(f.overs.value), maxPerBowler: Number(f.max.value), rules: { win: Number(f.win.value), draw: Number(f.draw.value), finals: Number(f.finals.value) }, teams: teams.map((t) => ({ name: t.name.value, color: t.color, players: lines(t.players) })) });
-          ctx.openCup(ctx.newCup(cup).id);
+          ctx.keepTeams(cup.teams); ctx.openCup(ctx.newCup(cup).id);
         } catch (e2) { if (!(e2 instanceof E.ScoringError)) throw e2; err.textContent = e2.message; }
       };
       app.replaceChildren(el('form', { on: { submit } }, el('h2', {}, 'New tournament'),
         el('section', { class: 'card stack' }, el('label', {}, 'Tournament name', f.name),
           el('div', { class: 'grid4' }, el('label', {}, 'Overs a side', f.overs), el('label', {}, 'Most overs per bowler ', f.max, el('span', { class: 'muted small' }, '0 for no limit')), el('label', {}, 'Points for a win', f.win), el('label', {}, 'Points for a tie or no result', f.draw)),
-          el('label', {}, 'Finals', f.finals)),
+          el('div', { class: 'grid2' }, el('label', {}, 'Match type', kind), el('label', {}, 'Finals', f.finals))),
         list, el('div', { class: 'row' }, el('button', { type: 'button', on: { click: () => { if (teams.length < C.MAX_TEAMS) addTeam(true); } } }, 'Add another team')), count,
         err, el('div', { class: 'row' }, el('button', { class: 'primary', type: 'submit' }, 'Create tournament'), el('button', { type: 'button', on: { click: ctx.home } }, 'Cancel'))));
       f.name.focus();
@@ -70,16 +70,17 @@
     /* ---- Playing a match ---- */
     function start(x) {
       const cup = cur.cup, two = [cup.teams[x.a], cup.teams[x.b]];
+      const umpires = el('input', { maxlength: 100 });
       const toss = select([[0, two[0].name], [1, two[1].name]]), dec = select([['bat', 'Bat'], ['bowl', 'Bowl']]);
       const boxes = two.map((t) => { const b = el('textarea', { spellcheck: 'false' }); b.value = t.players.join('\n'); return b; });
       openDialog(`Start ${x.label}`, el('div', { class: 'stack' },
         el('div', { class: 'grid2' }, el('label', {}, 'Toss won by', toss), el('label', {}, 'Chose to', dec)),
         el('p', { class: 'muted small' }, 'Remove anyone who is not playing today. A side is all out when its listed players are out.'),
-        el('div', { class: 'grid2' }, two.map((t, i) => el('label', {}, t.name, boxes[i])))), 'Start match', () => {
+        el('div', { class: 'grid2' }, two.map((t, i) => el('label', {}, t.name, boxes[i]))), el('label', {}, 'Umpires ', el('span', { class: 'muted' }, '(optional)'), umpires)), 'Start match', () => {
         const winner = Number(toss.value), decision = dec.value;
         let d;
         try {
-          d = ctx.newMatch(E.checkSetup({ title: `${cup.name}, ${x.label}`.slice(0, 80), venue: x.venue, overs: cup.overs, maxPerBowler: cup.maxPerBowler, toss: { winner, decision }, battingFirst: decision === 'bat' ? winner : 1 - winner, teams: two.map((t, i) => ({ ...t, players: lines(boxes[i]) })) }), cur.id);
+          d = ctx.newMatch(E.checkSetup({ title: `${cup.name}, ${x.label}`.slice(0, 80), venue: x.venue, umpires: umpires.value, overs: cup.overs, maxPerBowler: cup.maxPerBowler, toss: { winner, decision }, battingFirst: decision === 'bat' ? winner : 1 - winner, teams: two.map((t, i) => ({ ...t, players: lines(boxes[i]) })) }), cur.id);
         } catch (err) { if (!(err instanceof E.ScoringError)) throw err; return err.message; }
         const bad = change((c) => Object.assign(fixture(c, x.id), { a: x.a, b: x.b, match: d.id, decided: null }));
         if (bad) { ctx.dropMatch(d.id); return bad; }
@@ -89,7 +90,7 @@
     function decide(x) {
       const ko = x.stage !== 'league', opts = [[x.a, x.pick ? x.names[0] : `${x.names[0]} by walkover`], [x.b, x.pick ? x.names[1] : `${x.names[1]} by walkover`], ...(ko ? [] : [['', 'No result (points shared)']])];
       const s = select(opts);
-      openDialog(x.pick ? `Who ${x.stage === 'final' ? 'wins' : 'goes through'}?` : 'Result without playing', el('div', { class: 'stack' }, el('p', { class: 'muted' }, x.pick ? 'The match had no winner. Choose the team that won the tie-break your tournament uses, such as a super over or a coin toss.' : 'Use this if a team did not come or the match cannot be played. It does not change the net run rate.'), el('label', {}, x.pick ? 'Team' : 'Result', s)), 'Save result',
+      openDialog(x.pick ? `Who ${x.stage === 'final' ? 'wins' : 'goes through'}?` : 'Result without playing', el('div', { class: 'stack' }, el('p', { class: 'muted' }, x.pick ? 'The match had no winner. If you play a super over, open the match and press Play a super over. Otherwise choose the team that won your tie-break, such as a coin toss.' : 'Use this if a team did not come or the match cannot be played. It does not change the net run rate.'), el('label', {}, x.pick ? 'Team' : 'Result', s)), 'Save result',
         () => change((c) => Object.assign(fixture(c, x.id), { a: x.a, b: x.b, decided: { winner: s.value === '' ? null : Number(s.value) } })));
     }
     function reset(x) {
@@ -165,7 +166,7 @@
       const link = ctx.cupLink(cur.id), text = msg === 'players' ? topMessage(all, link) : C.message(cur.cup, v, msg, link);
       return el('section', { class: 'card' }, el('h2', {}, 'Share to WhatsApp group'), ctx.reach(live, 'tournament page'),
         el('div', { class: 'row', role: 'group', 'aria-label': 'Message type' }, [['table', 'Points table'], ['fixtures', 'Coming matches'], ['results', 'Results'], ['players', 'Top players']].map(([k, t]) => el('button', { 'aria-pressed': String(msg === k), disabled: !usable[k], on: { click: () => { msg = k; render(); } } }, t))),
-        el('pre', { class: 'msg' }, text), ctx.sendRow(text, live, link, 'Open tournament page'),
+        el('pre', { class: 'msg' }, text), ctx.sendRow(text, live, link, 'Open tournament page'), window.Board.picture(() => window.Picture.table(cur.cup, v), 'points-table'),
         el('p', { class: 'small muted' }, 'Send this link once. The page shows the table, fixtures, results and live scores, and updates by itself.'));
     }
     function render() {
@@ -176,7 +177,7 @@
       app.replaceChildren(el('div', { class: 'scoring' },
         el('div', {}, B.head(cup, v), B.games(cup, 'Playing now', now, actions), v.leagueDone && B.games(cup, 'Finals', fin, actions), next.length > 0 && B.games(cup, 'Coming matches', next, actions),
           !finalsBegun() && el('div', { class: 'row' }, el('button', { on: { click: () => edit(null) } }, 'Add a match')), !v.leagueDone && B.games(cup, 'Finals', fin, actions), B.games(cup, 'Results', done, actions)),
-        el('div', {}, B.table(cup, v), share(v, top), top.length > 0 && B.leaders(top, render),
+        el('div', {}, B.table(cup, v), share(v, top), top.length > 0 && v.champion !== null && B.awards(top), top.length > 0 && B.leaders(top, render),
           el('section', { class: 'card' }, el('h2', {}, 'Teams and rules'), el('div', { class: 'row' }, cup.teams.map((t, i) => el('button', { on: { click: () => team(i) } }, B.dot(cup, i), t.name))),
             el('div', { class: 'row' }, !finalsBegun() && cup.teams.length < C.MAX_TEAMS && el('button', { on: { click: () => team(null) } }, 'Add a team'), el('button', { on: { click: rules } }, 'Change rules')),
             el('h3', {}, 'Backup'), el('p', { class: 'small muted' }, 'Saves the tournament and all its matches, including permission to keep scoring. Do not share this file in the group.'), el('div', { class: 'row' }, el('button', { on: { click: () => ctx.backupCup(cur) } }, 'Save backup file'))))));

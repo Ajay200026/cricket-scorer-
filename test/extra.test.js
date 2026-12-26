@@ -56,3 +56,17 @@ test('player figures, leaderboards and partnerships', () => {
   for (const k of Object.keys(Stats.BOARDS)) Stats.board(t, k);
   assert.equal(st.innings[0].stands.reduce((s, x) => s + x.runs, 0), st.innings[0].runs);
 });
+
+test('milestones, match-ups, comments and the chosen best player', () => {
+  const ev = [o(), W, bat(2), W, bat(3), W, { t: 'note', text: 'Clean  bowled' }, bat(4), ...r(6, 0, 0), bowl(1), ...r(4, 0, 0, 0, 0, 0), o(), ...r(0, 0, 0, 0, 0, 0), bowl(1), ...r(0, 0, 0, 0, 0, 0)];
+  const st = go(ev); assert.equal(st.phase, 'done');
+  assert.deepEqual(Stats.milestones(st).map((m) => m.text), ['Hat-trick for b1']);
+  const third = st.innings[0].overs[0].balls[2]; assert.equal(third.comment, 'Clean bowled'); assert.match(E.describe(st, st.innings[0], third).detail, /Clean bowled\.$/);
+  const m = Stats.matchups(st.innings[0]); assert.equal(m.reduce((s, x) => s + x.b, 0), 12); assert.equal(m.filter((x) => x.out).length, 3);
+  assert.equal(go([...ev, { t: 'best', team: 1, id: 2 }]).best.id, 2); assert.equal(Stats.best({ setup: setup(), events: [...ev, { t: 'best', team: 1, id: 2 }] }).name, 'b3');
+  assert.throws(() => go([o(), { t: 'best', team: 0, id: 0 }]), /after the match/); assert.throws(() => go([o(), { t: 'note', text: 'x' }]), /Score a ball/); assert.throws(() => go([...ev, { t: 'best', team: 0, id: 9 }]), /Choose a player/);
+  const big = go([o(), ...r(6, 6, 6, 6, 6, 6), bowl(1), ...r(0), { t: 'swap' }, ...r(6, 6, 6)]); // openers put on 54, one reaches 50?
+  assert.ok(Stats.milestones(big).some((x) => x.text === 'A reach 50')); assert.ok(!Stats.milestones(big).some((x) => /Partnership of 50/.test(x.text)), 'the same ball does not say 50 twice for the team and the stand');
+  const t = Stats.total([{ label: '', players: Stats.match(st) }]); assert.equal(Stats.awards(t)[0].title, 'Player of the tournament');
+  assert.equal(E.checkSetup({ ...setup(), umpires: ' X  and Y ' }).umpires, 'X and Y');
+});

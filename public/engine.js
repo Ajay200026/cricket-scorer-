@@ -2,9 +2,9 @@
  * A match is { setup, events }. The score is always recalculated from the events,
  * so undo is simply "remove the last event and replay". */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.CricketEngine = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./dls.js'));
+  else root.CricketEngine = factory(root.DLS);
+})(typeof self !== 'undefined' ? self : this, function (DLS) {
   'use strict';
 
   const KINDS = ['bowled', 'caught', 'lbw', 'runout', 'stumped', 'hitwicket'];
@@ -53,7 +53,11 @@
     if (!Array.isArray(raw.teams) || raw.teams.length !== 2) fail('Two teams are needed');
     const teams = raw.teams.map(checkTeam);
     if (teams[0].name.toLowerCase() === teams[1].name.toLowerCase()) fail('The two teams need different names');
-    if (!isInt(raw.overs, 1, 100)) fail('Overs must be between 1 and 100');
+    const two = raw.format === 'test'; // two innings a side; overs is then the most for each innings, or 0 for no limit
+    if (raw.format != null && !two) fail('That kind of match is not valid');
+    if (two && !isInt(raw.overs, 0, 200)) fail('Overs for each innings must be between 0 and 200');
+    if (two && !isInt(raw.days, 1, 5)) fail('Days must be between 1 and 5');
+    if (!two && !isInt(raw.overs, 1, 100)) fail('Overs must be between 1 and 100');
     const maxPerBowler = raw.maxPerBowler || 0; // 0 = no limit
     if (!isInt(maxPerBowler, 0, 100)) fail('Overs per bowler must be between 0 and 100');
     if (raw.battingFirst !== 0 && raw.battingFirst !== 1) fail('Choose who bats first');
@@ -67,15 +71,16 @@
     }
     const title = raw.title ? cleanName(raw.title, 'Match title', 80) : '';
     const venue = raw.venue ? cleanName(raw.venue, 'Ground', 80) : '';
-    return { title, venue, teams, overs: raw.overs, maxPerBowler, battingFirst: raw.battingFirst, toss };
+    const umpires = raw.umpires ? cleanName(raw.umpires, 'Umpires', 100) : '';
+    return { title, venue, ...(umpires ? { umpires } : {}), teams, ...(two ? { format: 'test', days: raw.days } : {}), overs: raw.overs, maxPerBowler, battingFirst: raw.battingFirst, toss };
   }
 
   const newBatter = (id, pos) => ({ id, pos, runs: 0, balls: 0, fours: 0, sixes: 0, status: 'batting', kind: null, bowler: null, fielder: null });
   const newBowler = (id) => ({ id, balls: 0, runs: 0, wickets: 0, maidens: 0, wides: 0, noballs: 0 });
 
-  function newInnings(batting, target, limit, sup) { // limit: most legal balls; sup: 0, or the number of the super over
+  function newInnings(batting, target, limit, sup, no) { // limit: most legal balls; sup: 0, or the number of the super over
     return {
-      limit, sup, stands: [],
+      limit, sup, no, stands: [], // no: 1 for a side's first innings, 2 for its second
       batting, bowling: 1 - batting, runs: 0, wickets: 0, balls: 0,
       extras: { wide: 0, noball: 0, bye: 0, legbye: 0, penalty: 0 },
       batters: [], bowlers: [], strike: null, nonStrike: null, bowler: null, lastBowler: null,
@@ -158,12 +163,18 @@
     if (events.length > MAX_EVENTS) fail('This match has too many events');
 
     const st = { setup, innings: [], phase: 'innings', need: 'openers', result: null };
-    let limit = setup.overs * 6, revisedTarget = null, carry = 0, sup = 0;
-    st.revised = false; st.next = null;
+    const two = setup.format === 'test';
+    let limit = two && !setup.overs ? Infinity : setup.overs * 6, revisedTarget = null, sup = 0, follow = false;
+    const carry = [0, 0]; // penalty runs waiting for a side's next innings
+    const res = [0, 0]; let late = 0, g50 = 200; // Duckworth-Lewis: each side's resources, and penalty runs given during the second innings
+    Object.assign(st, { dls: false, day: 1, pause: null, par: null });
+    st.revised = false; st.next = null; st.best = null;
     const cur = () => st.innings[st.innings.length - 1];
     const size = (team) => setup.teams[team].players.length;
     const batter = (inn, id) => inn.batters.find((b) => b.id === id);
     // Super overs: whoever was out in an earlier one cannot bat again, and nobody bowls two running for a side.
+    const total = (team) => st.innings.filter((i) => i.batting === team && !i.sup).reduce((k, i) => k + i.runs, 0);
+    const dlsPar = (r2) => DLS.par(st.innings[0].runs - late, res[0], r2, g50) + late;
     const barred = (team, n) => st.innings.filter((i) => i.sup && i.sup < n && i.batting === team).flatMap((i) => i.batters.filter((b) => b.status === 'out').map((b) => b.id));
     const usedBowler = (team, n) => st.innings.filter((i) => i.sup && i.sup === n - 1 && i.bowling === team).flatMap((i) => i.bowlers.map((b) => b.id));
     const available = (inn) => {
@@ -181,19 +192,30 @@
     // What the next innings looks like, so the scoring page offers only choices that are allowed.
     function prepare() {
       const n = st.innings.length, second = n % 2 === 1, prev = cur();
-      const batting = !n ? setup.battingFirst : second ? 1 - prev.batting : prev.batting; // a super over is started by the side that batted last
+      const batting = !n ? setup.battingFirst : two ? (n === 1 || n === 3 ? 1 - prev.batting : follow ? prev.batting : 1 - prev.batting) : second ? 1 - prev.batting : prev.batting; // a super over is started by the side that batted last
       const ids = (t) => setup.teams[t].players.map((_, i) => i);
       st.phase = 'innings'; st.need = 'openers'; st.result = null;
-      st.next = { batting, sup, second, target: !second ? null : revisedTarget !== null && !sup ? revisedTarget : prev.runs + 1, limit: sup ? 6 : limit,
+      const lead = two && n === 2 ? total(1 - prev.batting) - total(prev.batting) : 0;
+      st.next = { batting, sup, second, no: two && n > 1 ? 2 : 1, followOn: two && n === 2 && !follow && lead >= FOLLOW_ON[setup.days - 1] ? lead : 0,
+        target: two ? (n === 3 ? total(1 - batting) - total(batting) + 1 : null) : !second ? null : st.dls && !sup ? dlsPar(DLS.left(limit, 0)) + 1 : revisedTarget !== null && !sup ? revisedTarget : prev.runs + 1, limit: sup ? 6 : limit,
         batters: ids(batting).filter((i) => !sup || !barred(batting, sup).includes(i)), bowlers: ids(1 - batting).filter((i) => !sup || !usedBowler(1 - batting, sup).includes(i)) };
     }
 
-    function closeInnings(inn, why) {
+    function shut(inn, why) {
       if (inn.partnership.balls || inn.partnership.runs) inn.stands.push({ ...inn.partnership, pair: [inn.strike, inn.nonStrike].filter((x) => x !== null), wicket: inn.wickets + 1, unbroken: true });
       inn.closed = why;
       inn.batters.forEach((b) => { if (b.status === 'batting') b.status = 'not out'; });
       inn.bowler = null;
-      if (st.innings.length % 2 === 1) return prepare();
+    }
+
+    function closeInnings(inn, why) {
+      shut(inn, why);
+      const n = st.innings.length;
+      if (two && n === 3) {
+        const behind = total(1 - inn.batting) - total(inn.batting); // the other side has batted once
+        if (behind > 0) return finish(1 - inn.batting, `${setup.teams[1 - inn.batting].name} won by an innings and ${behind} run${behind === 1 ? '' : 's'}`);
+      }
+      if (two ? n < 4 : n % 2 === 1) return prepare();
       const first = st.innings[st.innings.length - 2];
       const name = (t) => setup.teams[t].name;
       const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -202,9 +224,9 @@
         else finish(inn.runs > first.runs ? inn.batting : first.batting, `Match tied. ${name(inn.runs > first.runs ? inn.batting : first.batting)} won the super over`, true);
         return;
       }
-      const par = inn.target - 1, how = st.revised && revisedTarget !== null ? ' (revised target)' : '';
+      const par = inn.target - 1, how = st.dls ? ' (D/L method)' : st.revised && revisedTarget !== null ? ' (revised target)' : '';
       if (inn.runs > par) finish(inn.batting, `${name(inn.batting)} won by ${plural(size(inn.batting) - 1 - inn.wickets, 'wicket')}${how}`);
-      else if (inn.runs < par) finish(first.batting, `${name(first.batting)} won by ${plural(par - inn.runs, 'run')}${how}`);
+      else if (inn.runs < par) finish(1 - inn.batting, `${name(1 - inn.batting)} won by ${plural(par - inn.runs, 'run')}${how}`);
       else finish(null, 'Match tied', true);
     }
 
@@ -286,7 +308,7 @@
       const note = [50, 100, 150, 200].filter((n) => before < n && bat.runs >= n).pop() || null;
       over.balls.push({
         ev: index, extra: b.extra, ran: b.runs, nbRuns: b.nbRuns, info: b.info, note,
-        batRuns: bat.runs, batBalls: bat.balls, score: inn.runs, wickets: inn.wickets + (w ? 1 : 0),
+        stand: inn.partnership.runs, comment: null, batRuns: bat.runs, batBalls: bat.balls, score: inn.runs, wickets: inn.wickets + (w ? 1 : 0),
         kind: w ? w.kind : null, out: w ? w.out : null, fielder: w ? w.fielder : null,
         label: ballLabel(b), runs: total, wicket: !!w, boundary: b.boundary ? b.runs : 0,
         striker: strikerId, bowler: bowlerId, legal, at: `${Math.floor((inn.balls - (legal ? 1 : 0)) / 6)}.${legal ? ((inn.balls - 1) % 6) + 1 : (inn.balls % 6) + 1}`,
@@ -316,17 +338,21 @@
       settle(inn);
     }
 
+    const needDls = () => { if (setup.overs > DLS.MOST) fail('The D/L table covers matches of up to 50 overs a side'); };
+    const level = (e) => { const g = e.g50 == null ? 200 : e.g50; if (!isInt(g, 100, 400)) fail('The average score is not valid'); return g; };
     prepare();
     events.forEach((e, i) => {
       try {
         if (!e || typeof e !== 'object') fail('Unknown event');
-        if (st.phase === 'done' && e.t !== 'superover') fail('The match has finished');
+        if (st.phase === 'done' && !['superover', 'note', 'best'].includes(e.t)) fail('The match has finished');
         const inn = cur();
+        if (st.pause && !['note', 'revise'].includes(e.t)) { if (st.pause === 'stumps') st.day += 1; st.pause = null; }
         switch (e.t) {
           case 'openers': {
             if (st.need !== 'openers') fail('An innings is already in progress');
-            const x = st.next, n = newInnings(x.batting, x.target, x.limit, x.sup);
-            if (carry && x.second && !x.sup) { n.runs = carry; n.extras.penalty = carry; carry = 0; }
+            const x = st.next, n = newInnings(x.batting, x.target, x.limit, x.sup, x.no);
+            if (carry[x.batting] && !x.sup) { n.runs = n.extras.penalty = carry[x.batting]; carry[x.batting] = 0; }
+            if (!two && !x.sup && x.limit <= DLS.MOST * 6) res[st.innings.length] = DLS.left(x.limit, 0);
             if (e.striker === e.nonStriker) fail('Choose two different openers');
             n.strike = bringIn(n, e.striker); n.nonStrike = bringIn(n, e.nonStriker);
             setBowler(n, e.bowler);
@@ -367,27 +393,65 @@
           }
           case 'close':
             if (st.phase !== 'live') fail('No innings is in progress');
-            closeInnings(inn, 'innings closed'); break;
+            if (two && st.innings.length === 4) fail('The last innings cannot be declared');
+            if (e.rain) { // the first side cannot bat on: what it had left is taken away from its resources
+              if (two || sup || st.innings.length !== 1) fail('Only the first innings can be ended by rain');
+              needDls(); res[0] -= DLS.left(inn.limit - inn.balls, inn.wickets); limit = Math.min(limit, Math.max(1, Math.floor(inn.balls / 6)) * 6); st.dls = st.revised = true; g50 = level(e);
+              if (res[0] <= 0) fail('No ball has been bowled. Abandon the match, or reduce the overs');
+            }
+            closeInnings(inn, two ? 'declared' : e.rain ? 'ended by rain' : 'innings closed'); break;
+          case 'followon':
+            if (!st.next || !st.next.followOn) fail('The follow-on is not available');
+            follow = true; prepare(); break;
+          case 'draw':
+            if (!two) fail('Only a match with two innings a side can be drawn');
+            finish(null, 'Match drawn'); break;
+          case 'stop': { // rain ends the match during the chase: compare with the par score
+            if (two || sup || st.innings.length !== 2 || st.phase !== 'live') fail('Use this while the second side is batting');
+            needDls();
+            const p = dlsPar(res[1] - DLS.left(inn.limit - inn.balls, inn.wickets)), gap = Math.abs(inn.runs - p), won = inn.runs > p ? inn.batting : 1 - inn.batting;
+            shut(inn, 'stopped by rain'); st.dls = st.revised = true;
+            if (gap) finish(won, `${setup.teams[won].name} won by ${gap} run${gap === 1 ? '' : 's'} (D/L method)`); else finish(null, 'Match tied (D/L method)', true);
+            st.result.par = p; break;
+          }
+          case 'break':
+            if (!Object.hasOwn(BREAKS, e.kind) || (e.kind === 'stumps' && !two)) fail('That break is not valid');
+            st.pause = e.kind; break;
           case 'abandon': if (sup) finish(null, 'Match tied. The super over was not finished', true); else finish(null, 'Match abandoned'); break;
           case 'superover':
-            if (st.phase !== 'done' || !st.result.tie || st.result.winner !== null) fail('A super over is only for a tied match');
-            sup += 1; prepare(); break;
+            if (two || st.phase !== 'done' || !st.result.tie || st.result.winner !== null) fail('A super over is only for a tied match');
+            sup += 1; st.best = null; prepare(); break;
+          case 'note': { // the scorer's own words about the last ball
+            const over = inn && inn.overs[inn.overs.length - 1];
+            if (!over) fail('Score a ball first');
+            over.balls[over.balls.length - 1].comment = cleanName(e.text, 'Comment', 160); break;
+          }
+          case 'best': // best player of the match, chosen by the scorer
+            if (st.phase !== 'done') fail('Choose the best player after the match');
+            if ((e.team !== 0 && e.team !== 1) || !isInt(e.id, 0, size(e.team) - 1)) fail('Choose a player');
+            st.best = { team: e.team, id: e.id }; break;
           case 'revise': { // rain: fewer overs and, for the side batting second, the target given by the match official
             const chasing = st.innings.length === 2 || (st.innings.length === 1 && st.need === 'openers');
-            if (sup) fail('Overs cannot be changed in a super over');
+            if (sup || two) fail(two ? 'Overs are not reduced in this kind of match' : 'Overs cannot be changed in a super over');
             if (!isInt(e.overs, 1, setup.overs)) fail(`Overs must be between 1 and ${setup.overs}`);
             if (st.phase === 'live' && e.overs * 6 < inn.balls) fail(`${oversText(inn.balls)} overs have already been bowled`);
-            if (chasing && !isInt(e.target, 1, 2000)) fail('Enter the new target');
-            if (!chasing && e.target != null) fail('A target can only be set for the side batting second');
-            limit = e.overs * 6; st.revised = true;
-            if (chasing) revisedTarget = e.target;
-            if (st.phase === 'live') { inn.limit = limit; if (chasing) inn.target = e.target; settle(inn); } else prepare();
+            if (e.dls) { needDls(); g50 = level(e); }
+            if (chasing && !e.dls && !isInt(e.target, 1, 2000)) fail('Enter the new target');
+            if ((!chasing || e.dls) && e.target != null) fail('A target can only be set for the side batting second');
+            limit = e.overs * 6; st.revised = true; st.dls = !!e.dls;
+            if (chasing) revisedTarget = e.dls ? null : e.target;
+            if (st.phase === 'live') {
+              const k = st.innings.length - 1;
+              if (setup.overs <= DLS.MOST) res[k] -= DLS.left(inn.limit - inn.balls, inn.wickets) - DLS.left(limit - inn.balls, inn.wickets);
+              inn.limit = limit; if (chasing) inn.target = e.dls ? dlsPar(res[1]) + 1 : e.target; settle(inn);
+            } else prepare();
             break;
           }
           case 'penalty': { // 5 runs. For the side in the field they count in its own innings
             if (st.phase !== 'live' || sup) fail('Penalty runs cannot be added now');
             if (e.to === 'bat') { inn.runs += 5; inn.extras.penalty += 5; } else if (e.to === 'field') {
-              if (st.innings.length === 2) { st.innings[0].runs += 5; st.innings[0].extras.penalty += 5; inn.target += 5; if (revisedTarget !== null) revisedTarget += 5; } else carry += 5;
+              const mine = st.innings.filter((i) => i.batting === inn.bowling).pop(); // added to that side's last innings, or its first one still to come
+              if (mine) { mine.runs += 5; mine.extras.penalty += 5; if (inn.target !== null) inn.target += 5; if (revisedTarget !== null) revisedTarget += 5; if (!two) late += 5; } else carry[inn.bowling] += 5;
             } else fail('Choose which side gets the penalty runs');
             settle(inn); break;
           }
@@ -398,8 +462,19 @@
         throw err;
       }
     });
+    const inn = cur();
+    if (!two && !sup && st.phase === 'live' && st.innings.length === 2 && setup.overs <= DLS.MOST) st.par = dlsPar(res[1] - DLS.left(inn.limit - inn.balls, inn.wickets));
     return st;
   }
+  const FORMATS = [['T10', 'T10 (10 overs)', 10, 2], ['T20', 'T20 (20 overs)', 20, 4], ['ODI', 'One day (50 overs)', 50, 10]]; // name, words, overs, most overs for a bowler
+  const FOLLOW_ON = [75, 100, 150, 150, 200]; // lead needed, by the number of days
+  const BREAKS = { drinks: 'Drinks break', lunch: 'Lunch', tea: 'Tea', rain: 'Rain has stopped play', light: 'Bad light has stopped play', stumps: 'Stumps' };
+  const isTest = (st) => st.setup.format === 'test';
+  /* Name of an innings: the team, and which innings when there is more than one */
+  const innName = (st, inn) => `${st.setup.teams[inn.batting].name}${inn.sup ? ' super over' : isTest(st) ? `, ${inn.no === 1 ? '1st' : '2nd'} innings` : ''}`;
+  /* How far a side is ahead (or, below zero, behind) in a match with two innings a side */
+  const lead = (st, team) => st.innings.reduce((k, i) => k + (i.batting === team ? i.runs : -i.runs), 0);
+  const leadText = (st, team) => { const n = lead(st, team), name = st.setup.teams[team].name; return n ? `${name} ${n > 0 ? 'lead' : 'trail'} by ${Math.abs(n)}` : 'Scores are level'; };
 
   /* ---- Values derived for display ---- */
   const rate = (runs, balls) => (balls ? ((runs * 6) / balls).toFixed(2) : '0.00');
@@ -452,33 +527,43 @@
       parts.push(i.spot && !still ? `${byes || shot} ${zone(i.spot, i.hand)}.` : i.shot ? `${shot}.` : `Ball went ${zone(i.spot, i.hand)}.`);
     }
     if (b.note) parts.push(`${b.note} up for ${name(b.striker)}, from ${b.batBalls} balls.`);
+    if (b.comment) parts.push(/[.!?]$/.test(b.comment) ? b.comment : `${b.comment}.`);
     return { title, who: `${f(b.bowler)} to ${name(b.striker)}`, result, detail: parts.join(' ') };
   }
 
   function chase(st) {
     const inn = st.innings[st.innings.length - 1];
     if (!inn || inn.closed || inn.target === null) return null;
-    const runs = inn.target - inn.runs, balls = inn.limit - inn.balls;
-    return { runs, balls, rate: rate(runs, balls) };
+    const runs = inn.target - inn.runs, balls = inn.limit === Infinity ? null : inn.limit - inn.balls;
+    return { runs, balls, rate: balls === null ? null : rate(runs, balls) };
   }
 
   function statusLine(st) {
     if (st.result) return st.result.text;
+    return `${st.pause ? `${BREAKS[st.pause]}${isTest(st) && st.pause === 'stumps' ? `, day ${st.day}` : ''}. ` : ''}${situation(st)}`;
+  }
+  function situation(st) {
     if (!st.innings.length) {
       const t = st.setup.toss;
       return t ? `${st.setup.teams[t.winner].name} won the toss and chose to ${t.decision}` : 'Match starting soon';
     }
     if (st.next) {
       const n = st.next, team = st.setup.teams[n.batting].name;
+      if (isTest(st)) return n.target !== null ? `Innings break. ${team} need ${n.target} to win` : `Innings break. ${leadText(st, st.innings.length === 1 ? st.innings[0].batting : lead(st, 0) < 0 ? 1 : 0)}`;
       return n.second ? `${n.sup ? 'Super over' : 'Innings break'}. ${team} need ${n.target}${st.revised && !n.sup ? ` from ${n.limit / 6} overs` : ''} to win` : `Match tied. Super over next, ${team} to bat first`;
     }
     const c = chase(st);
     const inn = st.innings[st.innings.length - 1];
+    if (c && isTest(st)) return `${st.setup.teams[inn.batting].name} need ${c.runs} to win`;
+    if (isTest(st) && st.innings.length > 1) return leadText(st, inn.batting);
     if (c) return `${st.setup.teams[inn.batting].name} need ${c.runs} from ${c.balls} ball${c.balls === 1 ? '' : 's'}`;
     return `${st.setup.teams[inn.batting].name} batting first${inn.sup ? ' in the super over' : ''}`;
   }
 
-  const scoreLine = (st, inn) => `${st.setup.teams[inn.batting].name}${inn.sup ? ' super over' : ''} ${inn.runs}/${inn.wickets} (${oversText(inn.balls)} ov)`;
+  const total = (inn) => `${inn.runs}/${inn.wickets}${inn.closed === 'declared' ? ' dec' : ''}`;
+  const oversOf = (inn) => (inn.limit === Infinity ? `${oversText(inn.balls)} overs` : `${oversText(inn.balls)} of ${inn.limit / 6} over${inn.limit === 6 ? '' : 's'}`);
+  const kind = (setup) => (setup.format === 'test' ? `Test match, ${setup.days} day${setup.days === 1 ? '' : 's'}` : `${setup.overs} over${setup.overs === 1 ? '' : 's'} a side`);
+  const scoreLine = (st, inn) => `${innName(st, inn)} ${total(inn)} (${oversText(inn.balls)} ov)`;
 
   /* ---- WhatsApp message text ---- */
   const plain = (s) => s.replace(/[*_~`]/g, ''); // names must not break WhatsApp formatting
@@ -513,5 +598,5 @@
     return lines.join('\n');
   }
 
-  return { replay, checkSetup, checkTeam, cleanName, oversText, rate, howOut, chase, statusLine, scoreLine, message, playerName: setupName, describe, zone, COLORS, INFO, ScoringError, KINDS, EXTRAS };
+  return { FORMATS, innName, total, oversOf, kind, lead, isTest, BREAKS, replay, checkSetup, checkTeam, cleanName, oversText, rate, howOut, chase, statusLine, scoreLine, message, playerName: setupName, describe, zone, COLORS, INFO, ScoringError, KINDS, EXTRAS };
 });

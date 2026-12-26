@@ -17,7 +17,7 @@ const Stats = require('../public/stats.js');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
-const FILES = new Set(['admin.html', 'admin.js', 'engine.js', 'viewer.js', 'stats.js', 'cup.js', 'cup-view.js', 'admin-cup.js', 'style.css', 'preview.png', 'logo.png', 'stage.js', 'stage3d.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']);
+const FILES = new Set(['admin.html', 'admin.js', 'dls.js', 'engine.js', 'viewer.js', 'stats.js', 'picture.js', 'tv.js', 'tv.css', 'cup.js', 'cup-view.js', 'admin-cup.js', 'style.css', 'preview.png', 'logo.png', 'stage.js', 'stage3d.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']);
 for (const f of fs.readdirSync(path.join(PUBLIC, 'models'))) if (f.endsWith('.glb')) FILES.add(`models/${f}`);
 const packed = new Map(); // big files, compressed once
 const ID = /^[a-z0-9]{10}$/;
@@ -101,7 +101,7 @@ function createServer({ dataDir, password, publicUrl = '' }) {
     return `${proto}://${req.headers.host || 'localhost'}`;
   }
 
-  function viewerPage(req, res, id) {
+  function viewerPage(req, res, id, screen) {
     const rec = load(id);
     let title = 'Match not found', desc = 'Check the link, or ask the scorer to send it again.';
     if (rec) {
@@ -110,7 +110,7 @@ function createServer({ dataDir, password, publicUrl = '' }) {
       title = `${st.setup.teams[0].name} vs ${st.setup.teams[1].name}`;
       desc = `${inn ? `${engine.scoreLine(st, inn)}. ` : ''}${engine.statusLine(st)}. Tap for the live scoreboard.`;
     }
-    page(req, res, 'viewer.html', `/m/${id}`, !!rec, title, desc);
+    page(req, res, screen ? 'tv.html' : 'viewer.html', `/m/${id}${screen || ''}`, !!rec, title, desc);
   }
   function cupPage(req, res, id) {
     const rec = load(`cup-${id}`);
@@ -212,7 +212,7 @@ function createServer({ dataDir, password, publicUrl = '' }) {
       if (isGet && (m = p.match(/^\/api\/cups\/([^/]+)\/players$/)) && ID.test(m[1])) { const rec = load(`cup-${m[1]}`); return rec ? send(res, 200, players(rec.cup), undefined, CORS) : send(res, 404, { error: 'Not found' }, undefined, CORS); }
       if (!isGet) return send(res, 405, { error: 'Not allowed' });
       if (p === '/healthz') return send(res, 200, { ok: true });
-      if ((m = p.match(/^\/m\/([^/]+)$/)) && ID.test(m[1])) return viewerPage(req, res, m[1]);
+      if ((m = p.match(/^\/m\/([^/]+)(\/tv|\/overlay)?$/)) && ID.test(m[1])) return viewerPage(req, res, m[1], m[2]);
       if ((m = p.match(/^\/t\/([^/]+)$/)) && ID.test(m[1])) return cupPage(req, res, m[1]);
       if (p === '/') return html(res, 200, fs.readFileSync(path.join(PUBLIC, 'admin.html')), CSP.replace("connect-src 'self' blob:", 'connect-src *'));
       const name = p.slice(1);
@@ -223,7 +223,7 @@ function createServer({ dataDir, password, publicUrl = '' }) {
         if (!packed.has(name)) packed.set(name, new Promise((ok, no) => zlib.gzip(fs.readFileSync(full), { level: 9 }, (e, b) => (e ? no(e) : ok(b)))));
         return send(res, 200, await packed.get(name), TYPES[path.extname(name)], { ...head, 'Content-Encoding': 'gzip' });
       }
-      if (FILES.has(name) && name !== 'admin.html') return send(res, 200, fs.readFileSync(path.join(PUBLIC, name)), TYPES[path.extname(name)], { 'Cache-Control': 'no-cache' });
+      if (FILES.has(name) && name !== 'admin.html') return send(res, 200, fs.readFileSync(path.join(PUBLIC, name)), TYPES[path.extname(name)], { 'Cache-Control': 'no-cache', ...(name === 'logo.png' ? { 'Access-Control-Allow-Origin': '*' } : {}) }); // the desktop window draws the logo into pictures
       send(res, 404, 'Page not found', 'text/plain; charset=utf-8');
     } catch (err) {
       if (!err.code || typeof err.code !== 'number') console.error(err);

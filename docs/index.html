@@ -48,8 +48,17 @@
     <ul class="three">
       <li><h3>Mistakes are easy to fix</h3><p>Undo the last entry, or correct an older ball. Every total after it is worked out again.</p></li>
       <li><h3>Internet drops? Keep scoring</h3><p>Each ball is saved on your computer first and sent when the connection returns.</p></li>
-      <li><h3>Ready for rain and ties</h3><p>Reduce the overs, set a new target, add penalty runs, or play a super over.</p></li>
+      <li><h3>Ready for rain and ties</h3><p>Reduce the overs and get the Duckworth-Lewis target straight away. If it ends level, play a super over.</p></li>
     </ul>
+  </section>
+
+  <section class="types" id="formats">
+    <h2>T10, T20, 50 overs or a Test</h2>
+    <dl>
+      <div><dt>Limited overs</dt><dd>Choose T10, T20 or 50 overs, or type any number up to 100. Bowler limits fill in by themselves.</dd></div>
+      <div><dt>Test matches</dt><dd>Two innings a side over 1 to 5 days, with declarations, the follow-on, leads, stumps and draws.</dd></div>
+      <div><dt>Duckworth-Lewis</dt><dd>New targets and live par scores for rain, from the published D/L table, up to 50 overs.</dd></div>
+    </dl>
   </section>
 
   <section class="split" id="scoreboard">
@@ -75,6 +84,19 @@
     <canvas id="reel" width="1280" height="720" role="img" aria-label="3D replay from the app: the batter lofts the ball over long-on for six and the umpire raises both arms"></canvas>
   </section>
 
+  <section class="scoring" id="bigscreen">
+    <div class="head">
+      <h2>Put the score on the big screen</h2>
+      <p>Open it on a TV or projector at the ground. It follows every ball, with a sign for each four, six and wicket.</p>
+    </div>
+    <img class="screen" src="tv.jpg" width="1920" height="1080" loading="lazy" alt="Big screen view with the batting side, score, target, both batters, the bowler and this over">
+    <ul class="three">
+      <li><h3>Score bar for live video</h3><p>Streaming the match? Add one link in OBS and the score sits at the bottom of your video.</p></li>
+      <li><h3>Pictures for WhatsApp</h3><p>Turn the score, the result or the points table into a picture and send it to the group.</p></li>
+      <li><h3>Your own words</h3><p>Add a comment to any ball as you score it, and choose the best player yourself.</p></li>
+    </ul>
+  </section>
+
   <section class="split flip" id="tournaments">
     <div class="words">
       <h2>Run the whole tournament</h2>
@@ -92,10 +114,10 @@
   <section class="all" id="features">
     <h2>Everything in the app</h2>
     <div class="lists">
-      <div><h3>Scoring</h3><ul><li>Runs, wides, no-balls, byes and leg byes</li><li>All common ways of getting out, with the fielder</li><li>Strike swaps after odd runs and each over</li><li>Bowler limits and retired batters</li><li>Super overs, penalty runs and revised targets</li><li>Keyboard shortcuts, undo and corrections</li></ul></div>
-      <div><h3>Scoreboard</h3><ul><li>One link for the whole WhatsApp group</li><li>Ready messages for wickets, scores and results</li><li>Ball-by-ball report in words</li><li>Filter for fours, sixes and wickets</li><li>3D replays in the stadium</li><li>Print, or save as PDF</li></ul></div>
-      <div><h3>Statistics</h3><ul><li>Run and over-by-over charts</li><li>Shot map for each innings</li><li>Partnerships and fall of wickets</li><li>Best player of the match</li><li>Player records across all your matches</li><li>Dot balls, extras and best over</li></ul></div>
-      <div><h3>Tournaments</h3><ul><li>Fixtures made for you, with dates and grounds</li><li>Points table with net run rate</li><li>Semi-finals and final</li><li>Walkovers and abandoned matches</li><li>Seven leaderboards</li><li>Backup file to move to another computer</li></ul></div>
+      <div><h3>Scoring</h3><ul><li>Runs, wides, no-balls, byes and leg byes</li><li>All common ways of getting out, with the fielder</li><li>Strike swaps after odd runs and each over</li><li>Bowler limits and retired batters</li><li>T10, T20, 50 overs and Test matches</li><li>Duckworth-Lewis targets and par scores</li><li>Super overs and penalty runs</li><li>Keyboard shortcuts, undo and corrections</li></ul></div>
+      <div><h3>Scoreboard</h3><ul><li>One link for the whole WhatsApp group</li><li>Ready messages for wickets, scores and results</li><li>Ball-by-ball report in words</li><li>Filter for fours, sixes and wickets</li><li>3D replays in the stadium</li><li>Big screen, video score bar and pictures</li><li>Your own comments on a ball</li><li>Print, or save as PDF</li></ul></div>
+      <div><h3>Statistics</h3><ul><li>Run and over-by-over charts</li><li>Shot map for each innings</li><li>Partnerships and fall of wickets</li><li>Each batter against each bowler</li><li>Fifties, hat-tricks and other milestones</li><li>Best player of the match</li><li>Player records across all your matches</li><li>Dot balls, extras and best over</li></ul></div>
+      <div><h3>Tournaments</h3><ul><li>Fixtures made for you, with dates and grounds</li><li>Points table with net run rate</li><li>Semi-finals and final</li><li>Walkovers and abandoned matches</li><li>Seven leaderboards and end-of-tournament awards</li><li>Saved teams, so you type names once</li><li>Backup file to move to another computer</li></ul></div>
     </div>
   </section>
 
@@ -113,9 +135,9 @@
     <div>
       <details open><summary>Who can open the scoreboard link?</summary><p>Straight after installing, phones on the same Wi-Fi as your computer. For people elsewhere, the app needs a small online server. The <a href="https://github.com/Ajay200026/cricket-scorer-#readme">setup guide</a> explains how to add one.</p></details>
       <details><summary>Windows shows a warning when I install it. Why?</summary><p>The app is not code-signed yet, so Windows may say "Windows protected your PC". Choose More info, then Run anyway. On Linux, allow the AppImage to run as a program, then open it.</p></details>
-      <details><summary>Does it work out DLS targets?</summary><p>No. You can reduce the overs and type the target from the umpire or an official DLS calculator. The app can also suggest a target from the first side's run rate.</p></details>
+      <details><summary>Does it work out DLS targets?</summary><p>It uses the published Duckworth-Lewis Standard Edition, which umpires use when the ICC's DLS computer program is not available. That program can give a slightly different target. If your match has an official target, you can type it in.</p></details>
       <details><summary>Does it show international or IPL scores?</summary><p>No. It is for the matches you score yourself.</p></details>
-      <details><summary>Can it score Test matches?</summary><p>Not yet. It covers limited-overs matches, with one innings for each side.</p></details>
+      <details><summary>Can it score Test matches?</summary><p>Yes, from 1 to 5 days, with two innings for each side. Tournaments use limited-overs matches only.</p></details>
     </div>
   </section>
 

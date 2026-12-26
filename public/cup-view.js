@@ -42,7 +42,7 @@
       el('h3', {}, 'Batting'), el('dl', {}, pair('Runs', t.r), pair('Innings', t.inn), pair('Average', Stats.avg(t)), pair('Strike rate', Stats.sr(t)), pair('Highest', Stats.high(t)), pair('Fours', t.f), pair('Sixes', t.s), pair('50s / 100s', `${t.fifty} / ${t.hundred}`)),
       el('h3', {}, 'Bowling'), el('dl', {}, pair('Wickets', t.w), pair('Overs', E.oversText(t.bb)), pair('Runs given', t.br), pair('Economy', Stats.econ(t)), pair('Best', Stats.fig(t)), pair('Maidens', t.md)),
       el('h3', {}, 'Fielding'), el('dl', {}, pair('Catches', t.ct), pair('Stumpings', t.st), pair('Run outs', t.ro)),
-      el('h3', {}, 'Recent matches'), el('ul', { class: 'form' }, t.games.slice(-5).reverse().map((g) => el('li', {}, el('span', {}, `${g.label ? `${g.label}, ` : ''}vs ${g.vs}`), el('span', { class: 'num' }, [g.bat && `${g.bat.r}${g.bat.out ? '' : '*'} (${g.bat.b})`, g.bowl && `${g.bowl.w}/${g.bowl.r}`].filter(Boolean).join(', ') || 'Did not bat or bowl')))),
+      el('h3', {}, 'Recent matches'), el('ul', { class: 'form' }, t.games.slice(-5).reverse().map((g) => el('li', {}, el('span', {}, `${g.label ? `${g.label}, ` : ''}vs ${g.vs}`), el('span', { class: 'num' }, [Stats.batText(g), Stats.bowlText(g)].filter(Boolean).join(', ') || 'Did not bat or bowl')))),
       el('div', { class: 'row' }, el('button', { class: 'primary', on: { click: () => dlg.close() } }, 'Close')));
     dlg.showModal(); dlg.scrollTop = 0;
   }
@@ -54,7 +54,19 @@
         el('tbody', {}, rows.map((t, i) => el('tr', {}, el('td', {}, el('div', { class: 'who' }, el('span', { class: 'pos' }, String(i + 1)), el('div', {}, el('button', { class: 'name', on: { click: () => profile(t) } }, t.name), el('small', {}, t.side)))), cols.map(([, f], k) => el('td', { class: k === cols.length - 1 ? 'pts' : null }, String(f(t)))))))) : el('p', { class: 'muted' }, 'Nobody is on this list yet.'),
       note && el('p', { class: 'small muted' }, note));
   }
-  window.CupBoard = { table, games, head, dot, leaders };
+  function awards(list) {
+    return el('section', { class: 'card' }, el('h2', {}, 'Tournament awards'), el('ul', { class: 'awards' }, Stats.awards(list).map((a) => el('li', {}, el('span', { class: 'muted' }, a.title), el('strong', {}, a.name), el('span', {}, `${a.side}, ${a.text}`)))));
+  }
+  /* A team's players, record and results */
+  function team(cup, v, i) {
+    const r = v.rows.find((x) => x.team === i), played = [...v.games, ...v.finals].filter((x) => x.status === 'done' && (x.a === i || x.b === i));
+    const mark = (x) => (x.winner === null ? 'T' : x.winner === i ? 'W' : 'L'), word = { W: 'Won', L: 'Lost', T: 'Tied or no result' };
+    return el('section', { class: 'card' }, el('h2', {}, dot(cup, i), cup.teams[i].name),
+      el('p', {}, r.p ? `League: played ${r.p}, won ${r.w}, lost ${r.l}, ${r.d} tied or no result.` : 'No matches played yet.'),
+      played.length > 0 && el('ul', { class: 'form' }, played.map((x) => el('li', {}, el('span', {}, `${x.label}, vs ${x.names[x.a === i ? 1 : 0]}`), el('span', { class: `res ${mark(x)}` }, word[mark(x)])))),
+      el('h3', {}, 'Players'), el('p', { class: 'muted' }, cup.teams[i].players.join(', ')));
+  }
+  window.CupBoard = { table, games, head, dot, leaders, awards };
 
   const box = document.getElementById('cup'), m = location.pathname.match(/^\/t\/([a-z0-9]{10})$/);
   if (!box || !m) return;
@@ -75,11 +87,11 @@
     const { cup } = data, v = C.view(cup, data.digests), all = [...v.games, ...v.finals], href = (x) => (x.match && x.dig ? `/m/${x.match}` : null);
     const live = all.filter((x) => x.status === 'live'), next = v.games.filter((x) => x.status === 'ready'), done = [...v.finals.slice().reverse(), ...v.games.slice().reverse()].filter((x) => x.status === 'done');
     const panels = {
-      table: ['Table', [table(cup, v)]],
+      table: ['Table', [table(cup, v), window.Board.picture(() => window.Picture.table(cup, v), 'points-table')]],
       games: ['Fixtures', [games(cup, 'Coming matches', next, null, null, 'All league matches have been played.'), games(cup, 'Finals', v.finals, null, href)]],
       results: ['Results', [games(cup, 'Results', done, null, href, 'Results appear here after the first match.')]],
-      players: ['Players', [people ? leaders(people, draw) : el('p', { class: 'card muted' }, 'Loading the players…')]],
-      teams: ['Teams', cup.teams.map((t, i) => el('section', { class: 'card' }, el('h2', {}, dot(cup, i), t.name), el('p', { class: 'muted' }, t.players.join(', '))))],
+      players: ['Players', [people && v.champion !== null && people.length > 0 && awards(people), people ? leaders(people, draw) : el('p', { class: 'card muted' }, 'Loading the players…')]],
+      teams: ['Teams', cup.teams.map((t, i) => team(cup, v, i))],
     };
     const buttons = Object.entries(panels).map(([k, [t]]) => el('button', { role: 'tab', id: `t-${k}`, 'aria-controls': `p-${k}`, 'aria-selected': String(tab === k), on: { click: () => { tab = k; draw(); getPeople(); document.getElementById(`t-${k}`).focus({ preventScroll: true }); } } }, t));
     const old = box.querySelector('.tabs'), sx = old ? old.scrollLeft : 0;

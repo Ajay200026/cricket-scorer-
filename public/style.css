@@ -106,6 +106,10 @@ td small{display:block;color:var(--soft);font-size:.92rem}td.strong{font-weight:
 .form li,.squad li{display:flex;justify-content:space-between;gap:1rem;padding:.5rem 0;border-bottom:1px solid var(--line)}.form li:last-child,.squad li:last-child{border:0}.form .num,.squad .num{text-align:right;flex:none}
 .bestman{background:linear-gradient(100deg,color-mix(in srgb,var(--team) 60%,var(--card)),var(--card) 75%)}.bestman .nm{font:700 1.8rem/1.1 var(--cond)}.bestman details{margin-top:.4rem;color:var(--ink)}summary{cursor:pointer}
 @media(max-width:560px){.many :is(th,td):is(:nth-child(2),:nth-child(3)){display:none}.profile dl{grid-template-columns:repeat(3,1fr)}}
+.big{margin-top:.35rem;color:var(--sun);font-weight:600}
+.awards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.9rem 1.2rem}.awards li>*{display:block}.awards strong{font:700 1.5rem/1.15 var(--cond)}
+.res{font-weight:600}.res.W{color:var(--mint)}.res.L{color:var(--redtext)}
+.shot canvas{display:block;width:auto;max-width:100%;max-height:62vh;margin:0 auto;border-radius:10px}
 /* Charts */
 .chart{position:relative}.chart svg{width:100%;height:auto;display:block;overflow:visible}
 .chart text{fill:var(--soft);font:13px Barlow,sans-serif}.chart .lab{fill:var(--ink);font-weight:600}
