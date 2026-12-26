@@ -53,6 +53,8 @@ test('saving, permissions, live updates and restart', async (t) => {
   assert.equal((await put(id, 4, match(3))).status, 200);
   assert.match(dec.decode((await cr.read()).value), /"r":3,/, 'a ball in a match reaches the tournament page');
   await cr.cancel();
+  const pl = await (await fetch(`${url}/api/cups/${cid}/players`)).json(); assert.ok(pl.length && pl.every((p) => ['A', 'B'].includes(p.side)), 'player figures use the tournament team names');
+  assert.equal((await fetch(`${url}/api/cups/zzzzzzzzzz/players`)).status, 404);
   assert.deepEqual((await (await fetch(`${url}/api/matches/${id}`)).json()).cup, { id: cid, name: '<b>Cup' });
   const cp = await (await fetch(`${url}/t/${cid}`)).text(); assert.ok(!cp.includes('<b>Cup') && cp.includes('is being played now'));
   assert.equal((await (await fetch(`${url}/api/matches/${id}`)).json()).rev, 4, 'kept after restart');

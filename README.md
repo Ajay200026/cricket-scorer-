@@ -27,6 +27,14 @@ Choose **New tournament**, add 2 to 16 teams, and the app makes the matches: eve
 - A match can be added, removed, given a date and ground, or marked **Not played**.
 - The tournament has its own link for the WhatsApp group, with the table, fixtures, results and live scores. An online server must run this version or newer to show it.
 
+## Rain, ties and penalty runs
+- **Rain: fewer overs** changes the overs. For the side batting second you also enter the new target. The app suggests one from the first side's run rate; it does not calculate DLS.
+- **Penalty runs** adds 5 runs to either side.
+- After a tie, **Play a super over** adds one over each. The side that batted second starts, two wickets end the innings, and it can be repeated. Super overs do not count in net run rate or player figures.
+
+## Player records
+Tournaments have leaderboards for runs, wickets, all-round points, sixes, strike rate, economy and fielding. Tap a name for that player's figures. **Player records** on the first screen does the same for every match on the computer. Players are matched by team and name, so keep the spelling the same.
+
 ## Let the whole group watch (online server)
 Without a server, the link works only on phones using the same Wi-Fi as the scoring computer. For everyone else, run the server on any host that runs Node 20+ or Docker, has HTTPS and **keeps files between restarts**. It has no packages to install.
 
@@ -51,7 +59,7 @@ Keep scoring. Every ball is saved on the computer and sent when the connection r
 `public/engine.js` holds all the cricket rules, and `public/cup.js` the tournament rules. A match is a list of events, and the score is recalculated from them.
 
 ## Not supported yet
-Groups within a tournament, penalty runs, rain rule (DLS), super overs, multi-day matches, and correcting an old wicket without undoing back to it.
+Groups within a tournament, automatic DLS targets, matches with two innings a side, scores of international matches, and correcting an old wicket without undoing back to it.
 
 Fonts: Barlow and Barlow Condensed, SIL Open Font License (`public/fonts/LICENSE.txt`).
 

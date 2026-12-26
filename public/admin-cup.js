@@ -1,13 +1,19 @@
 /* Tournament screens of the scoring page. admin.js passes in what they share. */
 (function () {
   'use strict';
-  const E = window.CricketEngine, C = window.Cup, B = window.CupBoard, { el } = window.Board;
+  const E = window.CricketEngine, C = window.Cup, Stats = window.Stats, B = window.CupBoard, { el } = window.Board;
 
   window.CupAdmin = (ctx) => {
     const { app, openDialog, select, loadMatch, swatches } = ctx;
     let cur = null, msg = 'table', opened = null;
     const eleven = () => Array.from({ length: 11 }, (_, k) => `Player ${k + 1}`).join('\n');
     const lines = (box) => box.value.split('\n').map((s) => s.trim()).filter(Boolean);
+    const figures = new Map(); // match id -> { rev, value }
+    function people(id) {
+      const d = loadMatch(id); if (!d) return null;
+      if (!figures.has(id) || figures.get(id).rev !== d.rev) figures.set(id, { rev: d.rev, value: Stats.match(d.match) });
+      return figures.get(id).value;
+    }
     const seen = new Map(); // match id -> { rev, value }
     function digest(id) {
       const d = loadMatch(id);
@@ -148,23 +154,29 @@
       out.push(b(x.match ? 'Delete score' : 'Clear result', reset));
       return out;
     }
-    function share(v) {
+    function topMessage(all, link) {
+      const plain = (s) => s.replace(/[*_~`]/g, ''), out = [`🏆 *${plain(cur.cup.name)}*`], unit = { runs: (t) => `${t.r} runs`, wickets: (t) => `${t.w} wicket${t.w === 1 ? '' : 's'}`, points: (t) => `${t.pts} points` };
+      for (const k of Object.keys(unit)) { const top = Stats.board(all, k).slice(0, 3); if (top.length) out.push(`*${Stats.BOARDS[k][0]}*`, ...top.map((t, i) => `${i + 1}. ${plain(t.name)} (${plain(t.side)}): ${unit[k](t)}`)); }
+      return [...out, '', `All players: ${link}`].join('\n');
+    }
+    function share(v, all) {
       const live = cur.syncedTo === ctx.serverUrl(), done = [...v.games, ...v.finals].some((x) => x.status === 'done'), left = [...v.games, ...v.finals].some((x) => x.status !== 'done');
-      const usable = { table: true, fixtures: left, results: done }; if (!usable[msg]) msg = 'table';
-      const link = ctx.cupLink(cur.id), text = C.message(cur.cup, v, msg, link);
+      const usable = { table: true, fixtures: left, results: done, players: all.some((p) => p.r || p.w) }; if (!usable[msg]) msg = 'table';
+      const link = ctx.cupLink(cur.id), text = msg === 'players' ? topMessage(all, link) : C.message(cur.cup, v, msg, link);
       return el('section', { class: 'card' }, el('h2', {}, 'Share to WhatsApp group'), ctx.reach(live, 'tournament page'),
-        el('div', { class: 'row', role: 'group', 'aria-label': 'Message type' }, [['table', 'Points table'], ['fixtures', 'Coming matches'], ['results', 'Results']].map(([k, t]) => el('button', { 'aria-pressed': String(msg === k), disabled: !usable[k], on: { click: () => { msg = k; render(); } } }, t))),
+        el('div', { class: 'row', role: 'group', 'aria-label': 'Message type' }, [['table', 'Points table'], ['fixtures', 'Coming matches'], ['results', 'Results'], ['players', 'Top players']].map(([k, t]) => el('button', { 'aria-pressed': String(msg === k), disabled: !usable[k], on: { click: () => { msg = k; render(); } } }, t))),
         el('pre', { class: 'msg' }, text), ctx.sendRow(text, live, link, 'Open tournament page'),
         el('p', { class: 'small muted' }, 'Send this link once. The page shows the table, fixtures, results and live scores, and updates by itself.'));
     }
     function render() {
+      const top = Stats.cup(cur.cup, viewOf(cur.cup), people);
       if (opened !== cur.id) { opened = cur.id; msg = 'table'; }
       const cup = cur.cup, v = viewOf(cup), all = [...v.finals, ...v.games], pick = (s) => all.filter((x) => x.status === s);
       const now = pick('live'), next = v.games.filter((x) => x.status === 'ready'), done = pick('done').reverse(), fin = v.finals.filter((x) => x.status === 'ready' || x.status === 'waiting');
       app.replaceChildren(el('div', { class: 'scoring' },
         el('div', {}, B.head(cup, v), B.games(cup, 'Playing now', now, actions), v.leagueDone && B.games(cup, 'Finals', fin, actions), next.length > 0 && B.games(cup, 'Coming matches', next, actions),
           !finalsBegun() && el('div', { class: 'row' }, el('button', { on: { click: () => edit(null) } }, 'Add a match')), !v.leagueDone && B.games(cup, 'Finals', fin, actions), B.games(cup, 'Results', done, actions)),
-        el('div', {}, B.table(cup, v), share(v),
+        el('div', {}, B.table(cup, v), share(v, top), top.length > 0 && B.leaders(top, render),
           el('section', { class: 'card' }, el('h2', {}, 'Teams and rules'), el('div', { class: 'row' }, cup.teams.map((t, i) => el('button', { on: { click: () => team(i) } }, B.dot(cup, i), t.name))),
             el('div', { class: 'row' }, !finalsBegun() && cup.teams.length < C.MAX_TEAMS && el('button', { on: { click: () => team(null) } }, 'Add a team'), el('button', { on: { click: rules } }, 'Change rules')),
             el('h3', {}, 'Backup'), el('p', { class: 'small muted' }, 'Saves the tournament and all its matches, including permission to keep scoring. Do not share this file in the group.'), el('div', { class: 'row' }, el('button', { on: { click: () => ctx.backupCup(cur) } }, 'Save backup file'))))));

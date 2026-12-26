@@ -4,7 +4,7 @@ const Cup = require('../public/cup.js');
 const T = (n, c) => ({ name: n, color: c || 'blue', players: ['A', 'B', 'C'].map((p) => `${n} ${p}`) });
 const make = (n, finals = 4, rules = {}) => Cup.create({ name: 'Cup', overs: 20, maxPerBowler: 4, rules: { win: 2, draw: 1, finals, ...rules }, teams: Array.from({ length: n }, (_, i) => T(`T${i + 1}`)) });
 // A finished match: runs and balls for the fixture's first and second team
-const dig = (ra, ba, rb, bb, o = {}) => ({ done: true, overs: 20, tie: ra === rb, winner: ra === rb ? null : ra > rb ? 0 : 1, text: 'x', inns: [{ t: 0, r: ra, w: 5, b: ba, out: !!o.outA }, { t: 1, r: rb, w: 5, b: bb, out: !!o.outB }], ...o.more });
+const dig = (ra, ba, rb, bb, o = {}) => ({ done: true, overs: 20, tie: ra === rb, winner: ra === rb ? null : ra > rb ? 0 : 1, text: 'x', inns: [[0, ra, ba, o.outA], [1, rb, bb, o.outB]].map(([t, r, b, out]) => ({ t, r, w: 5, b, out: !!out, nr: r, nb: out ? 120 : b })), ...o.more });
 const mid = (i) => `match${String(i).padStart(5, '0')}`;
 function play(cup, results) { const d = {}; cup.fixtures.forEach((f, i) => { const r = results(f, i); if (r) { f.match = mid(i); d[f.match] = r; } }); return d; }
 
@@ -68,7 +68,7 @@ test('digest reads a real scored match, including all out and tie', () => {
   const setup = { teams: [T('X'), T('Y', 'red')], overs: 1, battingFirst: 1 }, o = { t: 'openers', striker: 0, nonStriker: 1, bowler: 0 }, dot = { t: 'ball', runs: 0 }, out = { t: 'ball', runs: 0, wicket: { kind: 'bowled' } };
   const y = [o, { t: 'ball', runs: 4 }, out, { t: 'batter', id: 2 }, out];
   let d = Cup.digest({ setup, events: [...y, o, { t: 'ball', runs: 4 }, dot, dot, dot, dot, dot] });
-  assert.deepEqual(d.inns, [{ t: 1, r: 4, w: 2, b: 3, out: true }, { t: 0, r: 4, w: 0, b: 6, out: false }]);
+  assert.deepEqual(d.inns, [{ t: 1, r: 4, w: 2, b: 3, out: true, nr: 4, nb: 6 }, { t: 0, r: 4, w: 0, b: 6, out: false, nr: 4, nb: 6 }]);
   assert.ok(d.done && d.tie && d.winner === null);
   d = Cup.digest({ setup, events: [...y, o, { t: 'ball', runs: 6 }] });
   assert.equal(d.winner, 0); assert.equal(d.tie, false);

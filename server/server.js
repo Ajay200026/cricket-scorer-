@@ -13,10 +13,11 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const engine = require('../public/engine.js');
 const Cup = require('../public/cup.js');
+const Stats = require('../public/stats.js');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
-const FILES = new Set(['admin.html', 'admin.js', 'engine.js', 'viewer.js', 'cup.js', 'cup-view.js', 'admin-cup.js', 'style.css', 'preview.png', 'logo.png', 'stage.js', 'stage3d.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']);
+const FILES = new Set(['admin.html', 'admin.js', 'engine.js', 'viewer.js', 'stats.js', 'cup.js', 'cup-view.js', 'admin-cup.js', 'style.css', 'preview.png', 'logo.png', 'stage.js', 'stage3d.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']);
 for (const f of fs.readdirSync(path.join(PUBLIC, 'models'))) if (f.endsWith('.glb')) FILES.add(`models/${f}`);
 const packed = new Map(); // big files, compressed once
 const ID = /^[a-z0-9]{10}$/;
@@ -63,6 +64,15 @@ function createServer({ dataDir, password, publicUrl = '' }) {
     let d = digests.get(id);
     if (!d || d.rev !== rec.rev) digests.set(id, d = { rev: rec.rev, value: Cup.digest(rec.match) });
     return d.value;
+  }
+  const figures = new Map(); // match id -> { rev, value }: player figures, worked out once for each change
+  function players(cup) {
+    return Stats.cup(cup, Cup.view(cup, played(cup)), (id) => {
+      const rec = load(id);
+      if (!rec) return null;
+      if (!figures.has(id) || figures.get(id).rev !== rec.rev) figures.set(id, { rev: rec.rev, value: Stats.match(rec.match) });
+      return figures.get(id).value;
+    });
   }
   const played = (cup) => Object.fromEntries(cup.fixtures.filter((f) => f.match).map((f) => [f.match, digest(f.match)]).filter(([, d]) => d));
   const publicView = (name) => {
@@ -199,6 +209,7 @@ function createServer({ dataDir, password, publicUrl = '' }) {
         if (req.method === 'GET' && m[3]) return live(req, res, name);
         if (isGet) return load(name) ? send(res, 200, publicView(name), undefined, CORS) : send(res, 404, { error: 'Not found' }, undefined, CORS);
       }
+      if (isGet && (m = p.match(/^\/api\/cups\/([^/]+)\/players$/)) && ID.test(m[1])) { const rec = load(`cup-${m[1]}`); return rec ? send(res, 200, players(rec.cup), undefined, CORS) : send(res, 404, { error: 'Not found' }, undefined, CORS); }
       if (!isGet) return send(res, 405, { error: 'Not allowed' });
       if (p === '/healthz') return send(res, 200, { ok: true });
       if ((m = p.match(/^\/m\/([^/]+)$/)) && ID.test(m[1])) return viewerPage(req, res, m[1]);

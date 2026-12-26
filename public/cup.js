@@ -81,12 +81,15 @@
 
   /* The few facts about a scored match that a tournament needs. Team 0 is the fixture's first team. */
   function digest(match) {
-    const st = E.replay(match), inns = st.innings.map((i) => ({ t: i.batting, r: i.runs, w: i.wickets, b: i.balls, out: i.closed === 'all out' }));
+    const st = E.replay(match), main = st.innings.filter((i) => !i.sup);
+    // nr, nb: runs and balls for net run rate. With a revised target the first side counts as having made one run less than it, in the same overs.
+    const cut = st.revised && main[1] && main[1].target !== main[0].runs + 1;
+    const inns = main.map((i, k) => ({ t: i.batting, r: i.runs, w: i.wickets, b: i.balls, out: i.closed === 'all out', ...(cut && !k ? { nr: main[1].target - 1, nb: main[1].limit } : { nr: i.runs, nb: i.closed === 'all out' ? i.limit : i.balls }) }));
     return { done: st.phase === 'done', overs: st.setup.overs, inns, winner: st.result ? st.result.winner : null, tie: !!(st.result && st.result.tie), text: E.statusLine(st) };
   }
 
   /* Points, then net run rate, then wins. A side that is all out is counted as having faced all its overs;
-   * walkovers and matches without a result do not touch the run rate. */
+   * walkovers and matches without a result do not touch the run rate. Super overs decide the winner but are left out of it too. */
   function standings(cup, played) {
     const rows = cup.teams.map((t, team) => ({ team, p: 0, w: 0, l: 0, d: 0, pts: 0, rf: 0, bf: 0, ra: 0, ba: 0, nrr: 0 }));
     for (const x of played) {
@@ -99,8 +102,8 @@
       }
       if (x.dig && x.dig.done && (x.dig.winner !== null || x.dig.tie)) {
         for (const i of x.dig.inns) {
-          const balls = i.out ? x.dig.overs * 6 : i.b, bat = i.t === 0 ? A : B, bowl = i.t === 0 ? B : A;
-          bat.rf += i.r; bat.bf += balls; bowl.ra += i.r; bowl.ba += balls;
+          const balls = i.nb, runs = i.nr, bat = i.t === 0 ? A : B, bowl = i.t === 0 ? B : A;
+          bat.rf += runs; bat.bf += balls; bowl.ra += runs; bowl.ba += balls;
         }
       }
     }

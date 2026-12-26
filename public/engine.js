@@ -73,10 +73,11 @@
   const newBatter = (id, pos) => ({ id, pos, runs: 0, balls: 0, fours: 0, sixes: 0, status: 'batting', kind: null, bowler: null, fielder: null });
   const newBowler = (id) => ({ id, balls: 0, runs: 0, wickets: 0, maidens: 0, wides: 0, noballs: 0 });
 
-  function newInnings(batting, target) {
+  function newInnings(batting, target, limit, sup) { // limit: most legal balls; sup: 0, or the number of the super over
     return {
+      limit, sup, stands: [],
       batting, bowling: 1 - batting, runs: 0, wickets: 0, balls: 0,
-      extras: { wide: 0, noball: 0, bye: 0, legbye: 0 },
+      extras: { wide: 0, noball: 0, bye: 0, legbye: 0, penalty: 0 },
       batters: [], bowlers: [], strike: null, nonStrike: null, bowler: null, lastBowler: null,
       overs: [], fow: [], partnership: { runs: 0, balls: 0 }, target, closed: null,
     };
@@ -157,14 +158,19 @@
     if (events.length > MAX_EVENTS) fail('This match has too many events');
 
     const st = { setup, innings: [], phase: 'innings', need: 'openers', result: null };
-    const maxBalls = setup.overs * 6;
+    let limit = setup.overs * 6, revisedTarget = null, carry = 0, sup = 0;
+    st.revised = false; st.next = null;
     const cur = () => st.innings[st.innings.length - 1];
     const size = (team) => setup.teams[team].players.length;
     const batter = (inn, id) => inn.batters.find((b) => b.id === id);
+    // Super overs: whoever was out in an earlier one cannot bat again, and nobody bowls two running for a side.
+    const barred = (team, n) => st.innings.filter((i) => i.sup && i.sup < n && i.batting === team).flatMap((i) => i.batters.filter((b) => b.status === 'out').map((b) => b.id));
+    const usedBowler = (team, n) => st.innings.filter((i) => i.sup && i.sup === n - 1 && i.bowling === team).flatMap((i) => i.bowlers.map((b) => b.id));
     const available = (inn) => {
-      const list = [];
+      const list = [], no = inn.sup ? barred(inn.batting, inn.sup) : [];
       for (let i = 0; i < size(inn.batting); i++) {
         const b = batter(inn, i);
+        if (no.includes(i)) continue;
         if (!b || b.status === 'retired hurt') list.push(i);
       }
       return list;
@@ -172,25 +178,43 @@
 
     function finish(winner, text, tie) { st.phase = 'done'; st.need = null; st.result = { winner, text, tie: !!tie }; }
 
+    // What the next innings looks like, so the scoring page offers only choices that are allowed.
+    function prepare() {
+      const n = st.innings.length, second = n % 2 === 1, prev = cur();
+      const batting = !n ? setup.battingFirst : second ? 1 - prev.batting : prev.batting; // a super over is started by the side that batted last
+      const ids = (t) => setup.teams[t].players.map((_, i) => i);
+      st.phase = 'innings'; st.need = 'openers'; st.result = null;
+      st.next = { batting, sup, second, target: !second ? null : revisedTarget !== null && !sup ? revisedTarget : prev.runs + 1, limit: sup ? 6 : limit,
+        batters: ids(batting).filter((i) => !sup || !barred(batting, sup).includes(i)), bowlers: ids(1 - batting).filter((i) => !sup || !usedBowler(1 - batting, sup).includes(i)) };
+    }
+
     function closeInnings(inn, why) {
+      if (inn.partnership.balls || inn.partnership.runs) inn.stands.push({ ...inn.partnership, pair: [inn.strike, inn.nonStrike].filter((x) => x !== null), wicket: inn.wickets + 1, unbroken: true });
       inn.closed = why;
       inn.batters.forEach((b) => { if (b.status === 'batting') b.status = 'not out'; });
       inn.bowler = null;
-      if (st.innings.length === 1) { st.phase = 'innings'; st.need = 'openers'; return; }
-      const first = st.innings[0];
+      if (st.innings.length % 2 === 1) return prepare();
+      const first = st.innings[st.innings.length - 2];
       const name = (t) => setup.teams[t].name;
       const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-      if (inn.runs > first.runs) finish(inn.batting, `${name(inn.batting)} won by ${plural(size(inn.batting) - 1 - inn.wickets, 'wicket')}`);
-      else if (inn.runs < first.runs) finish(first.batting, `${name(first.batting)} won by ${plural(first.runs - inn.runs, 'run')}`);
+      if (inn.sup) {
+        if (inn.runs === first.runs) finish(null, 'Match tied. The super over was tied too', true);
+        else finish(inn.runs > first.runs ? inn.batting : first.batting, `Match tied. ${name(inn.runs > first.runs ? inn.batting : first.batting)} won the super over`, true);
+        return;
+      }
+      const par = inn.target - 1, how = st.revised && revisedTarget !== null ? ' (revised target)' : '';
+      if (inn.runs > par) finish(inn.batting, `${name(inn.batting)} won by ${plural(size(inn.batting) - 1 - inn.wickets, 'wicket')}${how}`);
+      else if (inn.runs < par) finish(first.batting, `${name(first.batting)} won by ${plural(par - inn.runs, 'run')}${how}`);
       else finish(null, 'Match tied', true);
     }
 
     // Work out what the scorer has to do next.
     function settle(inn) {
       if (inn.target !== null && inn.runs >= inn.target) return closeInnings(inn, 'target reached');
+      if (inn.sup && inn.wickets >= 2) return closeInnings(inn, 'all out');
       const vacancy = inn.strike === null || inn.nonStrike === null;
       if (vacancy && available(inn).length === 0) return closeInnings(inn, 'all out');
-      if (inn.balls >= maxBalls) return closeInnings(inn, 'overs completed');
+      if (inn.balls >= inn.limit) return closeInnings(inn, 'overs completed');
       st.need = vacancy ? 'batter' : inn.bowler === null ? 'bowler' : 'ball';
     }
 
@@ -198,6 +222,7 @@
 
     function bringIn(inn, id) {
       if (!isInt(id, 0, size(inn.batting) - 1)) fail('Choose a batter');
+      if (inn.sup && barred(inn.batting, inn.sup).includes(id)) fail(`${setup.teams[inn.batting].players[id]} was out in an earlier super over`);
       const old = batter(inn, id);
       if (old) {
         if (old.status !== 'retired hurt') fail(`${setup.teams[inn.batting].players[id]} has already batted`);
@@ -211,6 +236,7 @@
       if (id === inn.lastBowler) fail('A bowler cannot bowl two overs in a row');
       const name = setup.teams[inn.bowling].players[id];
       const b = inn.bowlers.find((x) => x.id === id);
+      if (inn.sup && usedBowler(inn.bowling, inn.sup).includes(id)) fail(`${name} bowled the last super over`);
       if (setup.maxPerBowler && b && b.balls >= setup.maxPerBowler * 6) fail(`${name} has already bowled ${setup.maxPerBowler} overs`);
       if (!b) inn.bowlers.push(newBowler(id));
       inn.bowler = id;
@@ -273,6 +299,7 @@
         if (w.kind !== 'runout') bowl.wickets += 1;
         inn.wickets += 1;
         inn.fow.push({ wicket: inn.wickets, runs: inn.runs, over: oversText(inn.balls), batter: w.out });
+        inn.stands.push({ ...inn.partnership, pair: [inn.strike, inn.nonStrike], wicket: inn.wickets, unbroken: false });
         inn.partnership = { runs: 0, balls: 0 };
         // The survivor stands at the end that was not broken; the new batter fills the other.
         const survivor = w.out === inn.strike ? inn.nonStrike : inn.strike;
@@ -289,21 +316,21 @@
       settle(inn);
     }
 
+    prepare();
     events.forEach((e, i) => {
       try {
         if (!e || typeof e !== 'object') fail('Unknown event');
-        if (st.phase === 'done') fail('The match has finished');
+        if (st.phase === 'done' && e.t !== 'superover') fail('The match has finished');
         const inn = cur();
         switch (e.t) {
           case 'openers': {
             if (st.need !== 'openers') fail('An innings is already in progress');
-            const second = st.innings.length === 1;
-            const batting = second ? 1 - setup.battingFirst : setup.battingFirst;
-            const n = newInnings(batting, second ? st.innings[0].runs + 1 : null);
+            const x = st.next, n = newInnings(x.batting, x.target, x.limit, x.sup);
+            if (carry && x.second && !x.sup) { n.runs = carry; n.extras.penalty = carry; carry = 0; }
             if (e.striker === e.nonStriker) fail('Choose two different openers');
             n.strike = bringIn(n, e.striker); n.nonStrike = bringIn(n, e.nonStriker);
             setBowler(n, e.bowler);
-            st.innings.push(n); st.phase = 'live'; st.need = 'ball';
+            st.innings.push(n); st.phase = 'live'; st.need = 'ball'; st.next = null;
             break;
           }
           case 'ball':
@@ -332,6 +359,7 @@
               b.status = 'out'; b.kind = 'retired out'; inn.wickets += 1;
               inn.fow.push({ wicket: inn.wickets, runs: inn.runs, over: oversText(inn.balls), batter: e.id });
             }
+            inn.stands.push({ ...inn.partnership, pair: [inn.strike, inn.nonStrike], wicket: inn.wickets + (e.hurt ? 1 : 0), unbroken: !!e.hurt });
             inn.partnership = { runs: 0, balls: 0 };
             if (inn.strike === e.id) inn.strike = null; else inn.nonStrike = null;
             if (noneLeft) closeInnings(inn, 'all out'); else settle(inn);
@@ -340,7 +368,29 @@
           case 'close':
             if (st.phase !== 'live') fail('No innings is in progress');
             closeInnings(inn, 'innings closed'); break;
-          case 'abandon': finish(null, 'Match abandoned'); break;
+          case 'abandon': if (sup) finish(null, 'Match tied. The super over was not finished', true); else finish(null, 'Match abandoned'); break;
+          case 'superover':
+            if (st.phase !== 'done' || !st.result.tie || st.result.winner !== null) fail('A super over is only for a tied match');
+            sup += 1; prepare(); break;
+          case 'revise': { // rain: fewer overs and, for the side batting second, the target given by the match official
+            const chasing = st.innings.length === 2 || (st.innings.length === 1 && st.need === 'openers');
+            if (sup) fail('Overs cannot be changed in a super over');
+            if (!isInt(e.overs, 1, setup.overs)) fail(`Overs must be between 1 and ${setup.overs}`);
+            if (st.phase === 'live' && e.overs * 6 < inn.balls) fail(`${oversText(inn.balls)} overs have already been bowled`);
+            if (chasing && !isInt(e.target, 1, 2000)) fail('Enter the new target');
+            if (!chasing && e.target != null) fail('A target can only be set for the side batting second');
+            limit = e.overs * 6; st.revised = true;
+            if (chasing) revisedTarget = e.target;
+            if (st.phase === 'live') { inn.limit = limit; if (chasing) inn.target = e.target; settle(inn); } else prepare();
+            break;
+          }
+          case 'penalty': { // 5 runs. For the side in the field they count in its own innings
+            if (st.phase !== 'live' || sup) fail('Penalty runs cannot be added now');
+            if (e.to === 'bat') { inn.runs += 5; inn.extras.penalty += 5; } else if (e.to === 'field') {
+              if (st.innings.length === 2) { st.innings[0].runs += 5; st.innings[0].extras.penalty += 5; inn.target += 5; if (revisedTarget !== null) revisedTarget += 5; } else carry += 5;
+            } else fail('Choose which side gets the penalty runs');
+            settle(inn); break;
+          }
           default: fail('Unknown event');
         }
       } catch (err) {
@@ -406,9 +456,9 @@
   }
 
   function chase(st) {
-    const inn = st.innings[1];
-    if (!inn || inn.closed) return null;
-    const runs = inn.target - inn.runs, balls = st.setup.overs * 6 - inn.balls;
+    const inn = st.innings[st.innings.length - 1];
+    if (!inn || inn.closed || inn.target === null) return null;
+    const runs = inn.target - inn.runs, balls = inn.limit - inn.balls;
     return { runs, balls, rate: rate(runs, balls) };
   }
 
@@ -418,16 +468,17 @@
       const t = st.setup.toss;
       return t ? `${st.setup.teams[t.winner].name} won the toss and chose to ${t.decision}` : 'Match starting soon';
     }
-    if (st.innings.length === 1 && st.innings[0].closed) {
-      return `Innings break. ${st.setup.teams[1 - st.innings[0].batting].name} need ${st.innings[0].runs + 1} to win`;
+    if (st.next) {
+      const n = st.next, team = st.setup.teams[n.batting].name;
+      return n.second ? `${n.sup ? 'Super over' : 'Innings break'}. ${team} need ${n.target}${st.revised && !n.sup ? ` from ${n.limit / 6} overs` : ''} to win` : `Match tied. Super over next, ${team} to bat first`;
     }
     const c = chase(st);
     const inn = st.innings[st.innings.length - 1];
     if (c) return `${st.setup.teams[inn.batting].name} need ${c.runs} from ${c.balls} ball${c.balls === 1 ? '' : 's'}`;
-    return `${st.setup.teams[inn.batting].name} batting first`;
+    return `${st.setup.teams[inn.batting].name} batting first${inn.sup ? ' in the super over' : ''}`;
   }
 
-  const scoreLine = (st, inn) => `${st.setup.teams[inn.batting].name} ${inn.runs}/${inn.wickets} (${oversText(inn.balls)} ov)`;
+  const scoreLine = (st, inn) => `${st.setup.teams[inn.batting].name}${inn.sup ? ' super over' : ''} ${inn.runs}/${inn.wickets} (${oversText(inn.balls)} ov)`;
 
   /* ---- WhatsApp message text ---- */
   const plain = (s) => s.replace(/[*_~`]/g, ''); // names must not break WhatsApp formatting

@@ -1,7 +1,7 @@
 /* Drawing of the points table and fixtures (shared with the scoring page) and the live tournament page. */
 (function () {
   'use strict';
-  const E = window.CricketEngine, C = window.Cup, { el } = window.Board;
+  const E = window.CricketEngine, C = window.Cup, Stats = window.Stats, { el } = window.Board;
   const color = (cup, t) => E.COLORS[cup.teams[t].color];
   const dot = (cup, t) => el('i', { class: 'dot', style: { background: t === null ? '#54707f' : color(cup, t) } });
 
@@ -33,14 +33,43 @@
     return el('section', { class: `board cuphead${v.champion !== null ? ' champ' : ''}`, style: { '--team': color(cup, t) } }, el('div', { class: 'top' }, el('span', {}, `${cup.teams.length} teams, ${cup.overs} over${cup.overs === 1 ? '' : 's'} a side`), corner),
       el('h1', { class: 'team' }, cup.name), el('p', { class: 'status' }, C.headline(cup, v)));
   }
-  window.CupBoard = { table, games, head, dot };
+  /* Leaderboards. list: Stats.total(...). Tapping a name opens that player's own figures. */
+  let board = 'runs', dlg = null;
+  function profile(t) {
+    if (!dlg) document.body.append(dlg = el('dialog', { class: 'profile' }));
+    const pair = (k, v) => el('div', {}, el('dt', {}, k), el('dd', {}, String(v)));
+    dlg.replaceChildren(el('h2', {}, t.name), el('p', { class: 'muted' }, `${t.side}, ${t.m} match${t.m === 1 ? '' : 'es'}`),
+      el('h3', {}, 'Batting'), el('dl', {}, pair('Runs', t.r), pair('Innings', t.inn), pair('Average', Stats.avg(t)), pair('Strike rate', Stats.sr(t)), pair('Highest', Stats.high(t)), pair('Fours', t.f), pair('Sixes', t.s), pair('50s / 100s', `${t.fifty} / ${t.hundred}`)),
+      el('h3', {}, 'Bowling'), el('dl', {}, pair('Wickets', t.w), pair('Overs', E.oversText(t.bb)), pair('Runs given', t.br), pair('Economy', Stats.econ(t)), pair('Best', Stats.fig(t)), pair('Maidens', t.md)),
+      el('h3', {}, 'Fielding'), el('dl', {}, pair('Catches', t.ct), pair('Stumpings', t.st), pair('Run outs', t.ro)),
+      el('h3', {}, 'Recent matches'), el('ul', { class: 'form' }, t.games.slice(-5).reverse().map((g) => el('li', {}, el('span', {}, `${g.label ? `${g.label}, ` : ''}vs ${g.vs}`), el('span', { class: 'num' }, [g.bat && `${g.bat.r}${g.bat.out ? '' : '*'} (${g.bat.b})`, g.bowl && `${g.bowl.w}/${g.bowl.r}`].filter(Boolean).join(', ') || 'Did not bat or bowl')))),
+      el('div', { class: 'row' }, el('button', { class: 'primary', on: { click: () => dlg.close() } }, 'Close')));
+    dlg.showModal(); dlg.scrollTop = 0;
+  }
+  function leaders(list, redraw, title = 'Top players') {
+    const [, , , cols, note] = Stats.BOARDS[board], rows = Stats.board(list, board).slice(0, 20);
+    return el('section', { class: 'card' }, el('h2', {}, title),
+      el('div', { class: 'row pickone', role: 'group', 'aria-label': 'Leaderboard' }, Object.entries(Stats.BOARDS).map(([k, [t]]) => el('button', { 'aria-pressed': String(board === k), on: { click: () => { board = k; redraw(); } } }, t))),
+      rows.length ? el('table', { class: `leaders${cols.length > 4 ? ' many' : ''}` }, el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Player'), cols.map(([h]) => el('th', { scope: 'col' }, h)))),
+        el('tbody', {}, rows.map((t, i) => el('tr', {}, el('td', {}, el('div', { class: 'who' }, el('span', { class: 'pos' }, String(i + 1)), el('div', {}, el('button', { class: 'name', on: { click: () => profile(t) } }, t.name), el('small', {}, t.side)))), cols.map(([, f], k) => el('td', { class: k === cols.length - 1 ? 'pts' : null }, String(f(t)))))))) : el('p', { class: 'muted' }, 'Nobody is on this list yet.'),
+      note && el('p', { class: 'small muted' }, note));
+  }
+  window.CupBoard = { table, games, head, dot, leaders };
 
   const box = document.getElementById('cup'), m = location.pathname.match(/^\/t\/([a-z0-9]{10})$/);
   if (!box || !m) return;
 
   /* ---- Live page ---- */
   const api = `/api/cups/${m[1]}`;
-  let data = null, connected = false, source = null, tab = 'table';
+  let data = null, connected = false, source = null, tab = 'table', people = null, asked = '', later = 0;
+  /* Player figures are fetched only while that page is open, and at most every few seconds. */
+  async function getPeople() {
+    if (tab !== 'players' || later) return;
+    const now = JSON.stringify([data.rev, data.digests]);
+    if (asked === now) return;
+    asked = now; later = setTimeout(() => { later = 0; getPeople(); }, 5000);
+    try { const r = await fetch(`${api}/players`, { cache: 'no-store' }); if (!r.ok) throw new Error(); people = await r.json(); draw(); } catch { asked = ''; }
+  }
   function draw() {
     if (!data) return;
     const { cup } = data, v = C.view(cup, data.digests), all = [...v.games, ...v.finals], href = (x) => (x.match && x.dig ? `/m/${x.match}` : null);
@@ -49,12 +78,15 @@
       table: ['Table', [table(cup, v)]],
       games: ['Fixtures', [games(cup, 'Coming matches', next, null, null, 'All league matches have been played.'), games(cup, 'Finals', v.finals, null, href)]],
       results: ['Results', [games(cup, 'Results', done, null, href, 'Results appear here after the first match.')]],
+      players: ['Players', [people ? leaders(people, draw) : el('p', { class: 'card muted' }, 'Loading the players…')]],
       teams: ['Teams', cup.teams.map((t, i) => el('section', { class: 'card' }, el('h2', {}, dot(cup, i), t.name), el('p', { class: 'muted' }, t.players.join(', '))))],
     };
-    const buttons = Object.entries(panels).map(([k, [t]]) => el('button', { role: 'tab', id: `t-${k}`, 'aria-controls': `p-${k}`, 'aria-selected': String(tab === k), on: { click: () => { tab = k; draw(); document.getElementById(`t-${k}`).focus({ preventScroll: true }); } } }, t));
+    const buttons = Object.entries(panels).map(([k, [t]]) => el('button', { role: 'tab', id: `t-${k}`, 'aria-controls': `p-${k}`, 'aria-selected': String(tab === k), on: { click: () => { tab = k; draw(); getPeople(); document.getElementById(`t-${k}`).focus({ preventScroll: true }); } } }, t));
+    const old = box.querySelector('.tabs'), sx = old ? old.scrollLeft : 0;
     box.replaceChildren(head(cup, v, el('span', { class: 'conn' }, v.champion !== null ? 'Finished' : connected ? '● Live' : 'Reconnecting…')),
       ...[games(cup, 'Playing now', live, null, href)].filter(Boolean), el('div', { class: 'tabs', role: 'tablist' }, buttons),
       ...Object.entries(panels).map(([k, [, kids]]) => el('div', { class: 'panel', id: `p-${k}`, role: 'tabpanel', 'aria-labelledby': `t-${k}`, hidden: tab !== k }, kids)));
+    box.querySelector('.tabs').scrollLeft = sx; getPeople();
     document.title = `${cup.name} - points table and live scores`;
     document.getElementById('announce').textContent = 'This page updates by itself.';
   }

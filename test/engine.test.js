@@ -16,7 +16,7 @@ test('singles rotate strike and an over change swaps ends', () => {
 test('wides and no-balls add a run and are not legal balls', () => {
   const i = play([b(0, 'wide'), b(4, 'wide'), b(4, 'noball'), b(2, 'noball', { nbRuns: 'bye' })]).innings[0];
   assert.equal(i.runs, 1 + 5 + 5 + 3); assert.equal(i.balls, 0);
-  assert.deepEqual(i.extras, { wide: 6, noball: 2, bye: 2, legbye: 0 });
+  assert.deepEqual(i.extras, { wide: 6, noball: 2, bye: 2, legbye: 0, penalty: 0 });
   assert.equal(i.batters[0].runs, 4); assert.equal(i.batters[0].balls, 2);
   assert.equal(i.bowlers[0].runs, 6 + 5 + 1);
 });

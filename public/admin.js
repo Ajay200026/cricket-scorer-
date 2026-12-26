@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const E = window.CricketEngine;
-  const { el, sv, board, crease, swapNote, card, report, groundSvg } = window.Board;
+  const { el, sv, board, crease, swapNote, card, report, best, groundSvg } = window.Board, Stats = window.Stats;
   const $ = (id) => document.getElementById(id);
   const app = $('app'), dlg = $('dlg');
   const desktop = window.desktop || null;
@@ -154,9 +154,17 @@
       el('button', { on: { click: () => open(id) } }, st.phase === 'done' ? 'View' : 'Continue'),
       el('button', { 'aria-label': `Remove ${st.setup.teams.map((t) => t.name).join(' vs ')}`, on: { click: () => openDialog('Remove this match?', el('p', {}, 'It is removed from this computer and can no longer be scored here. A scoreboard already online stays online.'), 'Remove match', () => { write('cs.index', ids().filter((x) => x !== id)); localStorage.removeItem(`cs.m.${id}`); home(); }, true) } }, 'Remove'));
     });
-    app.replaceChildren(...[el('div', { class: 'row' }, el('button', { class: 'primary', on: { click: setupScreen } }, 'New match'), el('button', { class: 'primary', on: { click: () => cupUi.setup() } }, 'New tournament'), el('button', { on: { click: restore } }, 'Open backup file')),
+    app.replaceChildren(...[el('div', { class: 'row' }, el('button', { class: 'primary', on: { click: setupScreen } }, 'New match'), el('button', { class: 'primary', on: { click: () => cupUi.setup() } }, 'New tournament'), ids().length > 0 && el('button', { on: { click: records } }, 'Player records'), el('button', { on: { click: restore } }, 'Open backup file')),
       cupItems.length > 0 && el('section', { class: 'card' }, el('h2', {}, 'Your tournaments'), el('ul', { class: 'matches' }, cupItems)),
       el('section', { class: 'card' }, el('h2', {}, cupItems.length ? 'Other matches' : 'Your matches'), items.length ? el('ul', { class: 'matches' }, items) : el('p', { class: 'muted' }, cupItems.length ? 'Matches outside a tournament appear here.' : 'No matches yet. Choose New match for one game, or New tournament for fixtures and a points table.'))].filter(Boolean));
+  }
+
+  /* Every player in every match on this computer */
+  function records() {
+    doc = null; cup = null; setSync('', '');
+    const list = Stats.total(ids().map(loadMatch).filter(Boolean).reverse().map((d) => ({ label: '', players: Stats.match(d.match) })));
+    const show = () => app.replaceChildren(el('button', { class: 'back', on: { click: home } }, 'Back to all matches'), window.CupBoard.leaders(list, show, 'Player records'), el('p', { class: 'small muted' }, 'From all matches on this computer. A player is matched by team and name, so keep the spelling the same.'));
+    show(); window.scrollTo(0, 0);
   }
 
   function open(id) {
@@ -251,35 +259,35 @@
   }
 
   /* ---- Scoring screen ---- */
-  function picker(title, list, onPick, note) {
+  function picker(title, list, onPick, note, more) {
     return el('section', { class: 'card' }, el('h2', {}, title), note && el('p', { class: 'muted small' }, note),
       el('div', { class: 'picks' }, list.map(([id, name, sub]) => el('button', { on: { click: () => onPick(id) } }, name, sub && el('small', {}, sub)))),
       el('p', { class: 'error', role: 'alert' }, error),
-      doc.match.events.length > 0 && el('div', { class: 'row' }, el('button', { on: { click: undo } }, 'Undo last entry')));
+      doc.match.events.length > 0 && el('div', { class: 'row' }, el('button', { on: { click: undo } }, 'Undo last entry'), more));
   }
   const players = (st, t) => st.setup.teams[t].players.map((n, i) => [i, n]);
   function bowlers(st, inn) {
-    return players(st, inn.bowling).filter(([i]) => i !== inn.lastBowler && i !== inn.bowler).map(([i, n]) => {
+    return players(st, inn.bowling).filter(([i]) => !(inn.sup && st.innings.some((q) => q.sup === inn.sup - 1 && q.sup && q.bowling === inn.bowling && q.bowlers.some((b) => b.id === i))) && i !== inn.lastBowler && i !== inn.bowler).map(([i, n]) => {
       const b = inn.bowlers.find((x) => x.id === i);
       const full = b && st.setup.maxPerBowler && b.balls >= st.setup.maxPerBowler * 6;
       return full ? null : [i, n, b ? `${E.oversText(b.balls)}-${b.maidens}-${b.runs}-${b.wickets}` : null];
     }).filter(Boolean).sort((a, b) => (b[2] ? 1 : 0) - (a[2] ? 1 : 0));
   }
   function batters(st, inn) {
-    return players(st, inn.batting).filter(([i]) => { const b = inn.batters.find((x) => x.id === i); return !b || b.status === 'retired hurt'; })
+    const gone = inn.sup ? st.innings.filter((q) => q.sup && q.sup < inn.sup && q.batting === inn.batting).flatMap((q) => q.batters.filter((b) => b.status === 'out').map((b) => b.id)) : [];
+    return players(st, inn.batting).filter(([i]) => { if (gone.includes(i)) return false; const b = inn.batters.find((x) => x.id === i); return !b || b.status === 'retired hurt'; })
       .map(([i, n]) => [i, n, inn.batters.some((x) => x.id === i) ? 'Retired hurt, can return' : null]);
   }
 
   function openersPanel(st) {
-    const second = st.innings.length === 1;
-    const bat = second ? 1 - st.setup.battingFirst : st.setup.battingFirst;
-    const bp = players(st, bat), fp = players(st, 1 - bat);
-    const s = select(bp, 0), n = select(bp, 1), b = select(fp, fp.length - 1);
+    const x = st.next, bat = x.batting, bp = players(st, bat).filter(([i]) => x.batters.includes(i)), fp = players(st, 1 - bat).filter(([i]) => x.bowlers.includes(i));
+    const s = select(bp, bp[0][0]), n = select(bp, (bp[1] || bp[0])[0]), b = select(fp, fp[fp.length - 1][0]);
     return el('form', { class: 'card stack', on: { submit: (ev) => { ev.preventDefault(); add({ t: 'openers', striker: +s.value, nonStriker: +n.value, bowler: +b.value }); } } },
-      el('h2', {}, `${second ? 'Second' : 'First'} innings: ${st.setup.teams[bat].name} to bat`),
+      el('h2', {}, `${x.sup ? 'Super over' : x.second ? 'Second innings' : 'First innings'}: ${st.setup.teams[bat].name} to bat`),
+      x.sup > 0 && el('p', { class: 'muted small' }, 'One over each. Two wickets end the innings.'),
       el('div', { class: 'grid2' }, el('label', {}, 'On strike', s), el('label', {}, 'Other batter', n), el('label', {}, 'Opening bowler', b)),
       el('p', { class: 'error', role: 'alert' }, error),
-      el('div', { class: 'row' }, el('button', { class: 'primary', type: 'submit' }, 'Start innings'), doc.match.events.length > 0 && el('button', { type: 'button', on: { click: undo } }, 'Undo last entry')));
+      el('div', { class: 'row' }, el('button', { class: 'primary', type: 'submit' }, 'Start innings'), doc.match.events.length > 0 && el('button', { type: 'button', on: { click: undo } }, 'Undo last entry'), !x.sup && doc.match.events.length > 0 && el('button', { type: 'button', on: { click: () => rainDialog(st) } }, 'Rain: fewer overs')));
   }
 
   const EXTRA = { wide: ['Wide', 'd'], noball: ['No-ball', 'n'], bye: ['Bye', 'b'], legbye: ['Leg bye', 'l'] };
@@ -299,6 +307,8 @@
         el('button', { on: { click: () => add({ t: 'swap' }) } }, 'Swap strike'),
         el('button', { on: { click: () => bowlerDialog(st, inn) } }, 'Change bowler'),
         el('button', { on: { click: () => retireDialog(st, inn) } }, 'Batter retires'),
+        !inn.sup && el('button', { on: { click: () => rainDialog(st) } }, 'Rain: fewer overs'),
+        !inn.sup && el('button', { on: { click: () => penaltyDialog(st, inn) } }, 'Penalty runs'),
         el('button', { on: { click: () => endDialog(st) } }, 'End early')));
   }
 
@@ -384,8 +394,20 @@
     const why = select([['hurt', 'Injured or ill (can bat again)'], ['out', 'Retired out']]);
     openDialog('Batter retires', el('div', { class: 'grid2' }, el('label', {}, 'Batter', who), el('label', {}, 'Reason', why)), 'Retire batter', () => (add({ t: 'retire', id: +who.value, hurt: why.value === 'hurt' }) ? '' : takeError()));
   }
+  function rainDialog(st) {
+    const first = st.innings[0], chasing = st.innings.length === 2 || (st.innings.length === 1 && st.need === 'openers');
+    const now = (st.next || st.innings[st.innings.length - 1]).limit / 6, one = (max, value) => el('input', { type: 'number', min: 1, max, value, required: true });
+    const overs = one(st.setup.overs, now), rate = () => Math.floor((first.runs * Number(overs.value || 0)) / (first.limit / 6)) + 1, target = chasing ? one(2000, rate()) : null;
+    if (chasing) overs.addEventListener('input', () => { target.value = rate(); });
+    openDialog('Rain: fewer overs', el('div', { class: 'stack' }, el('div', { class: 'grid2' }, el('label', {}, `Overs for ${st.setup.teams[st.next ? st.next.batting : st.innings[st.innings.length - 1].batting].name}`, overs), chasing && el('label', {}, 'New target to win', target)),
+      el('p', { class: 'muted small' }, chasing ? 'The target shown uses the first side\'s run rate. If your match uses DLS, type the target from the umpire or an official DLS calculator.' : 'The side batting second gets the same number of overs.')), 'Change overs', () => (add({ t: 'revise', overs: Number(overs.value), ...(chasing ? { target: Number(target.value) } : {}) }) ? '' : takeError()));
+  }
+  function penaltyDialog(st, inn) {
+    const to = select([['bat', `${st.setup.teams[inn.batting].name} (batting)`], ['field', `${st.setup.teams[inn.bowling].name} (fielding)`]]);
+    openDialog('Penalty runs', el('div', { class: 'stack' }, el('label', {}, 'Give 5 runs to', to), el('p', { class: 'muted small' }, 'Use this only when the umpire signals 5 penalty runs. Runs for the fielding side count in its own innings.')), 'Add 5 runs', () => (add({ t: 'penalty', to: to.value }) ? '' : takeError()));
+  }
   function endDialog(st) {
-    const what = select([['close', st.innings.length === 1 ? 'End this innings and start the next' : 'End this innings and decide the result'], ['abandon', 'Abandon the match (no result)']]);
+    const what = select([['close', st.innings.length % 2 === 1 ? 'End this innings and start the next' : 'End this innings and decide the result'], ['abandon', st.innings.some((i) => i.sup) ? 'Stop the super over (match stays tied)' : 'Abandon the match (no result)']]);
     openDialog('End early', el('label', {}, 'What do you want to do?', what), 'End now', () => (add({ t: what.value }) ? '' : takeError()), true);
   }
 
@@ -425,14 +447,14 @@
     const st = E.replay(doc.match);
     const inn = st.innings[st.innings.length - 1];
     let panel;
-    if (st.phase === 'done') panel = el('section', { class: 'card' }, el('h2', {}, st.result.text), el('p', { class: 'muted' }, 'Share the result with your group. If the last entry was wrong, undo it.'), el('div', { class: 'row' }, el('button', { on: { click: undo } }, 'Undo last entry')));
+    if (st.phase === 'done') panel = el('section', { class: 'card' }, el('h2', {}, st.result.text), el('p', { class: 'muted' }, 'Share the result with your group. If the last entry was wrong, undo it.'), el('div', { class: 'row' }, st.result.tie && st.result.winner === null && el('button', { class: 'primary', on: { click: () => add({ t: 'superover' }) } }, st.innings.length > 2 ? 'Play another super over' : 'Play a super over'), el('button', { on: { click: undo } }, 'Undo last entry')));
     else if (st.need === 'openers') panel = openersPanel(st);
     else if (st.need === 'batter') panel = picker('Who is the next batter?', batters(st, inn), (id) => add({ t: 'batter', id }), `They will be ${inn.strike === null ? 'on strike' : "at the bowler's end"}.`);
-    else if (st.need === 'bowler') panel = picker('Who bowls the next over?', bowlers(st, inn), (id) => add({ t: 'bowler', id }));
+    else if (st.need === 'bowler') panel = picker('Who bowls the next over?', bowlers(st, inn), (id) => add({ t: 'bowler', id }), null, el('button', { on: { click: () => rainDialog(st) } }, 'Rain: fewer overs'));
     else panel = padPanel(st, inn);
     const back = cup && el('button', { class: 'back', on: { click: () => openCup(cup.id) } }, `Back to ${cup.cup.name}`);
     app.replaceChildren(...[back].filter(Boolean), el('div', { class: 'scoring' },
-      el('div', {}, board(st), swapNote(st), crease(st), panel, st.need === 'ball' && tellPanel(st, inn), inn && report(st, inn, correctBall, 3)),
+      el('div', {}, board(st), best(st), swapNote(st), crease(st), panel, st.need === 'ball' && tellPanel(st, inn), inn && report(st, inn, correctBall, 3)),
       el('div', {}, whatsapp(st), ...st.innings.slice().reverse().map((i) => card(st, i)), el('section', { class: 'card' }, el('h2', {}, 'Match tools'), el('div', { class: 'row' }, el('button', { on: { click: namesDialog } }, 'Edit player names')), el('h3', {}, 'Backup'), el('p', { class: 'small muted' }, 'Saves the whole match, including permission to keep scoring it. Do not share this file in the group.'), el('div', { class: 'row' }, el('button', { on: { click: backup } }, 'Save backup file'))))));
   }
 

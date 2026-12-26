@@ -1,7 +1,7 @@
 /* Scoreboard drawing (shared with the scoring page) and the live public view. */
 (function () {
   'use strict';
-  const E = window.CricketEngine;
+  const E = window.CricketEngine, Stats = window.Stats;
   const SVG = 'http://www.w3.org/2000/svg';
 
   function build(n, attrs, kids) { // text is always added as text, never as HTML
@@ -27,15 +27,17 @@
     const box = el('section', { class: `board${bump ? ' bump' : ''}`, 'aria-label': 'Score', style: { '--team': teamColor(st, inn ? inn.batting : st.setup.battingFirst) } },
       el('div', { class: 'top' }, el('span', {}, [st.setup.title || names, st.setup.venue].filter(Boolean).join(', ')), corner));
     if (!inn) {
-      box.append(el('p', { class: 'team' }, names), el('p', { class: 'status' }, E.statusLine(st)), el('p', { class: 'rates' }, `${st.setup.overs} over${st.setup.overs === 1 ? '' : 's'} a side`));
+      box.append(el('p', { class: 'team' }, names), el('p', { class: 'status' }, E.statusLine(st)), el('p', { class: 'rates' }, `${st.next.limit / 6} over${st.next.limit === 6 ? '' : 's'} a side`));
       return box;
     }
-    box.append(el('p', { class: 'team' }, st.setup.teams[inn.batting].name),
-      el('p', { class: 'score' }, el('b', {}, `${inn.runs}/${inn.wickets}`), el('span', {}, `${E.oversText(inn.balls)} of ${st.setup.overs} overs`)),
+    box.append(el('p', { class: 'team' }, `${st.setup.teams[inn.batting].name}${inn.sup ? ', super over' : ''}`),
+      el('p', { class: 'score' }, el('b', {}, `${inn.runs}/${inn.wickets}`), el('span', {}, `${E.oversText(inn.balls)} of ${inn.limit / 6} over${inn.limit === 6 ? '' : 's'}`)),
       el('p', { class: 'status' }, E.statusLine(st)));
     const bits = [`Run rate ${E.rate(inn.runs, inn.balls)}`], c = E.chase(st);
     if (c) bits.push(`needed ${c.rate}`);
-    if (st.innings[1]) bits.push(E.scoreLine(st, st.innings[0]));
+    const n = st.innings.length, heading = Stats.innings(inn).projected;
+    if (heading !== null) bits.push(`heading for ${heading}`);
+    if (n % 2 === 0) bits.push(E.scoreLine(st, st.innings[n - 2]));
     box.append(el('p', { class: 'rates num' }, bits.join(', ')));
     if (inn.target) box.append(el('div', { class: 'chase', role: 'img', 'aria-label': `${inn.runs} of ${inn.target} runs needed` }, el('i', { style: { width: `${Math.min(100, (inn.runs / inn.target) * 100)}%` } })));
     const over = last(inn.overs);
@@ -68,21 +70,23 @@
   const row = (first, subline, vals, strong) => el('tr', {}, el('td', {}, first, subline && el('small', {}, subline)), vals.map((v, i) => el('td', { class: i === strong ? 'strong' : null }, String(v))));
 
   function card(st, inn) {
-    const x = inn.extras, total = x.wide + x.noball + x.bye + x.legbye;
-    const yet = st.setup.teams[inn.batting].players.filter((_, i) => !inn.batters.some((b) => b.id === i));
+    const x = inn.extras, total = x.wide + x.noball + x.bye + x.legbye + x.penalty, stands = Stats.innings(inn).stands;
+    const yet = inn.sup ? [] : st.setup.teams[inn.batting].players.filter((_, i) => !inn.batters.some((b) => b.id === i));
     return el('section', { class: 'card' }, el('h2', {}, E.scoreLine(st, inn)),
       table(['Batter', 'R', 'B', '4s', '6s', 'SR'], inn.batters.map((b) => row(E.playerName(st, inn.batting, b.id), E.howOut(st, inn, b), [b.runs, b.balls, b.fours, b.sixes, b.balls ? ((b.runs * 100) / b.balls).toFixed(0) : '-'], 0))),
-      el('p', { class: 'small' }, `Extras ${total}: wides ${x.wide}, no-balls ${x.noball}, byes ${x.bye}, leg byes ${x.legbye}`),
+      el('p', { class: 'small' }, `Extras ${total}: wides ${x.wide}, no-balls ${x.noball}, byes ${x.bye}, leg byes ${x.legbye}${x.penalty ? `, penalty ${x.penalty}` : ''}`),
       yet.length > 0 && el('p', { class: 'small muted' }, `${inn.closed ? 'Did not bat' : 'Yet to bat'}: ${yet.join(', ')}`),
       el('h3', {}, 'Bowling'),
       table(['Bowler', 'O', 'M', 'R', 'W', 'Econ'], inn.bowlers.map((b) => row(E.playerName(st, inn.bowling, b.id), null, [E.oversText(b.balls), b.maidens, b.runs, b.wickets, E.rate(b.runs, b.balls)], 3))),
       inn.fow.length > 0 && el('h3', {}, 'Fall of wickets'),
-      inn.fow.length > 0 && el('p', { class: 'small' }, inn.fow.map((f) => `${f.wicket}-${f.runs} (${E.playerName(st, inn.batting, f.batter)}, ${f.over})`).join(', ')));
+      inn.fow.length > 0 && el('p', { class: 'small' }, inn.fow.map((f) => `${f.wicket}-${f.runs} (${E.playerName(st, inn.batting, f.batter)}, ${f.over})`).join(', ')),
+      stands.length > 0 && el('h3', {}, 'Partnerships'),
+      stands.length > 0 && table(['Batters', 'R', 'B'], stands.map((s) => row(s.pair.map((i) => E.playerName(st, inn.batting, i)).join(' and '), `Wicket ${s.wicket}${s.unbroken ? ', not broken' : ''}`, [s.runs, s.balls], 0))));
   }
 
   function report(st, inn, onEdit, limit) {
     const list = inn.overs.map((o, i) => ({ o, i })).reverse().slice(0, limit || undefined);
-    return el('section', { class: 'card' }, el('h2', {}, onEdit ? 'Ball by ball' : `${st.setup.teams[inn.batting].name}, ball by ball`),
+    return el('section', { class: 'card' }, el('h2', {}, onEdit ? 'Ball by ball' : `${st.setup.teams[inn.batting].name}${inn.sup ? ' super over' : ''}, ball by ball`),
       list.length ? list.map(({ o, i }) => {
         const e = last(o.balls);
         return el('div', { class: 'ovr' },
@@ -93,6 +97,34 @@
               onEdit && !b.wicket && el('button', { 'aria-label': `Correct ball ${b.at}`, on: { click: () => onEdit(b) } }, 'Correct'));
           })));
       }) : el('p', { class: 'muted' }, 'No balls bowled yet.'));
+  }
+
+  /* Only the fours, sixes or wickets, newest first */
+  const MOMENTS = { four: ['Fours', (b) => b.boundary === 4], six: ['Sixes', (b) => b.boundary === 6], wicket: ['Wickets', (b) => !!b.wicket] };
+  function moments(st, key) {
+    const list = st.innings.flatMap((inn) => inn.overs.flatMap((o) => o.balls).filter(MOMENTS[key][1]).map((b) => ({ inn, b }))).reverse();
+    return el('section', { class: 'card' }, el('h2', {}, `${MOMENTS[key][0]}: ${list.length}`), list.length ? el('div', { class: 'ovr' }, el('ul', {}, list.map(({ inn, b }) => {
+      const d = E.describe(st, inn, b);
+      return el('li', {}, el('span', { class: 'at num' }, b.at), ballEl(b), el('div', {}, el('strong', {}, `${d.who}: `), `${d.result}.`, el('div', { class: 'muted' }, [`${st.setup.teams[inn.batting].name}${inn.sup ? ' super over' : ''} ${b.score}/${b.wickets}`, d.detail].filter(Boolean).join('. '))));
+    }))) : el('p', { class: 'muted' }, 'None yet in this match.'));
+  }
+
+  function best(st) {
+    const p = st.phase === 'done' && Stats.best(st);
+    if (!p) return null;
+    const did = [p.bat && `${p.bat.r}${p.bat.out ? '' : '*'} (${p.bat.b})`, p.bowl && `${p.bowl.w}/${p.bowl.r} in ${E.oversText(p.bowl.b)} overs`, p.ct && `${p.ct} catch${p.ct > 1 ? 'es' : ''}`, p.st && `${p.st} stumping${p.st > 1 ? 's' : ''}`, p.ro && `${p.ro} run out${p.ro > 1 ? 's' : ''}`].filter(Boolean).join(', ');
+    return el('section', { class: 'card bestman', style: { '--team': teamColor(st, p.team) } }, el('h2', {}, 'Best player'), el('p', { class: 'nm' }, p.name), el('p', {}, `${p.side}. ${did}`), el('details', { class: 'small muted' }, el('summary', {}, `${p.pts} points. How it works`), Stats.POINTS));
+  }
+  function numbers(st) {
+    const main = st.innings.filter((i) => !i.sup && i.overs.length);
+    if (!main.length) return null;
+    const s = main.map((i) => Stats.innings(i)), line = (t, f) => el('tr', {}, el('td', {}, t), s.map((x) => el('td', { class: 'strong' }, String(f(x)))));
+    return el('section', { class: 'card' }, el('h2', {}, 'Match numbers'), el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, ''), main.map((i) => el('th', { scope: 'col' }, st.setup.teams[i.batting].name)))),
+      el('tbody', {}, line('Fours', (x) => x.fours), line('Sixes', (x) => x.sixes), line('Dot balls', (x) => `${x.dots}%`), line('Extras', (x) => x.extras), line('Best over', (x) => `${x.best} runs`), line('Best partnership', (x) => Math.max(0, ...x.stands.map((q) => q.runs))))));
+  }
+  function squads(st) {
+    const p = Stats.match(st);
+    return st.setup.teams.map((t, k) => el('section', { class: 'card' }, el('h2', {}, t.name), el('ul', { class: 'squad' }, p.filter((x) => x.team === k).map((x) => el('li', {}, el('span', {}, x.name), el('span', { class: 'muted num' }, [x.bat && `${x.bat.r} (${x.bat.b})`, x.bowl && `${x.bowl.w}/${x.bowl.r}`].filter(Boolean).join(', ')))))));
   }
 
   /* ---- Charts ---- */
@@ -128,8 +160,8 @@
     }, `Runs in each over for ${st.setup.teams[inn.batting].name}. Every over is listed in the ball by ball report.`);
   }
   function worm(st) {
-    const n = st.setup.overs, y = nice(Math.max(10, ...st.innings.map((i) => i.runs)));
-    const sets = st.innings.map((inn) => { let r = 0; const pts = [[0, 0]]; inn.overs.forEach((o, i) => { r += o.runs; pts.push([o.complete ? i + 1 : inn.balls / 6, r]); }); return pts; });
+    const main = st.innings.filter((i) => !i.sup), n = st.setup.overs, y = nice(Math.max(10, ...main.map((i) => i.runs)));
+    const sets = main.map((inn) => { let r = 0; const pts = [[0, 0]]; inn.overs.forEach((o, i) => { r += o.runs; pts.push([o.complete ? i + 1 : inn.balls / 6, r]); }); return pts; });
     const X = (o) => L + (o / n) * (RT - L), Y = (r) => BOT - (r / y.top) * (BOT - TOP);
     return plot((svg, tip) => {
       const show = axes(svg, y, n);
@@ -157,14 +189,14 @@
       el('p', { class: 'small muted' }, `Seen from above, with the bowler at the bottom. Shows the ${hits.length} scoring shot${hits.length === 1 ? '' : 's'} the scorer marked.`));
   }
   function charts(st) {
-    const played = st.innings.filter((i) => i.overs.length);
+    const played = st.innings.filter((i) => i.overs.length && !i.sup);
     if (!played.length) return el('section', { class: 'card' }, el('p', { class: 'muted' }, 'Charts appear after the first ball.'));
     return el('section', { class: 'card' }, el('h2', {}, 'Total runs by over'),
-      el('p', { class: 'legend small' }, st.innings.map((i, k) => el('span', {}, el('i', { style: { background: S[k] } }), st.setup.teams[i.batting].name))), worm(st),
+      el('p', { class: 'legend small' }, st.innings.filter((i) => !i.sup).map((i, k) => el('span', {}, el('i', { style: { background: S[k] } }), st.setup.teams[i.batting].name))), worm(st),
       played.map((i) => el('div', {}, el('h3', {}, `Runs in each over: ${st.setup.teams[i.batting].name}`), i.fow.length > 0 && el('p', { class: 'small muted' }, 'A white dot is a wicket.'), bars(st, st.innings.indexOf(i)), wheel(st, i))));
   }
 
-  window.Board = { el, sv, board, crease, swapNote, card, report, groundSvg, lastBall };
+  window.Board = { el, sv, board, crease, swapNote, card, report, best, groundSvg, lastBall };
 
   const view = document.getElementById('view');
   const m = location.pathname.match(/^\/m\/([a-z0-9]{10})$/);
@@ -173,7 +205,7 @@
   /* ---- Live page ---- */
   const $ = (id) => document.getElementById(id), api = `/api/matches/${m[1]}`;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let data = null, connected = false, source = null, tab = 'live', stage = null, seen = { count: -1, id: '', score: '' };
+  let data = null, connected = false, source = null, tab = 'live', only = 'all', stage = null, seen = { count: -1, id: '', score: '' };
   $('replay').addEventListener('click', () => stage && stage.replay());
 
   function drawStage(st) {
@@ -200,14 +232,15 @@
     drawStage(st);
     const all = st.innings.slice().reverse();
     const panels = {
-      live: ['Live', [swapNote(st), crease(st), inn && report(st, inn, null, 1)]],
-      balls: ['Ball by ball', [...all.map((i) => report(st, i)), inn && el('div', { class: 'row' }, el('button', { on: { click: () => print() } }, 'Print or save as PDF'))]],
-      card: ['Scorecard', all.map((i) => card(st, i))],
-      charts: ['Charts', [charts(st)]],
+      live: ['Live', [best(st), swapNote(st), crease(st), inn && report(st, inn, null, 1)]],
+      card: ['Scorecard', [...all.map((i) => card(st, i)), !inn && el('p', { class: 'card muted' }, 'The scorecard appears when the first innings starts.')]],
+      balls: ['Ball by ball', [el('div', { class: 'row pickone', role: 'group', 'aria-label': 'Show' }, Object.entries({ all: ['Every ball'], ...MOMENTS }).map(([k, [t]]) => el('button', { 'aria-pressed': String(only === k), on: { click: () => { only = k; draw(); } } }, t))), ...(only === 'all' ? all.map((i) => report(st, i)) : [moments(st, only)]), inn && el('div', { class: 'row' }, el('button', { on: { click: () => print() } }, 'Print or save as PDF'))]],
+      charts: ['Stats', [numbers(st), charts(st)]],
+      squads: ['Teams', squads(st)],
     };
     const buttons = Object.entries(panels).map(([k, [t]]) => el('button', { role: 'tab', id: `t-${k}`, 'aria-controls': `p-${k}`, 'aria-selected': String(tab === k), on: { click: () => { tab = k; draw(); $(`t-${k}`).focus({ preventScroll: true }); } } }, t));
     const old = view.querySelector('.tabs'), sx = old ? old.scrollLeft : 0;
-    view.replaceChildren(...(data.cup ? [el('a', { class: 'btn cuplink', href: `/t/${data.cup.id}` }, `${data.cup.name}: points table and fixtures`)] : []), el('div', { class: 'tabs', role: 'tablist' }, buttons), ...Object.entries(panels).map(([k, [, kids]]) => el('div', { class: k === 'live' || k === 'charts' ? 'panel noprint' : 'panel', id: `p-${k}`, role: 'tabpanel', 'aria-labelledby': `t-${k}`, hidden: tab !== k }, kids)));
+    view.replaceChildren(...(data.cup ? [el('a', { class: 'btn cuplink', href: `/t/${data.cup.id}` }, `${data.cup.name}: points table and fixtures`)] : []), el('div', { class: 'tabs', role: 'tablist' }, buttons), ...Object.entries(panels).map(([k, [, kids]]) => el('div', { class: k === 'live' || k === 'charts' || k === 'squads' ? 'panel noprint' : 'panel', id: `p-${k}`, role: 'tabpanel', 'aria-labelledby': `t-${k}`, hidden: tab !== k }, kids)));
     view.querySelector('.tabs').scrollLeft = sx;
     document.title = inn ? `${E.scoreLine(st, inn)} - live score` : st.setup.teams.map((t) => t.name).join(' vs ');
     $('announce').textContent = `Updated ${new Date(data.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. This page updates by itself.`;
